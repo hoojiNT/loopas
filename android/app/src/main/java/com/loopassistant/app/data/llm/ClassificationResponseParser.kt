@@ -34,8 +34,13 @@ fun parseClassificationResponse(
     ClassificationOutcome(
         classification = LoopClassification(
             loopType = loopType,
+            // Luật cứng của framework: MAINTENANCE không có cấp can thiệp nào
+            // (loop-framework.md). Ép ở đây thay vì trông chờ model tuân thủ —
+            // cùng nguyên tắc với việc tự suy loopType từ tiêu chí thay vì tin
+            // một trường loopType do model trả về.
             interventionLevel = element.nullableString("interventionLevel")
-                ?.let(InterventionLevel::valueOf),
+                ?.let(InterventionLevel::valueOf)
+                ?.takeIf { loopType != LoopType.MAINTENANCE },
             criteria = criteria,
             // Summary chỉ là phần mô tả — thiếu nó không đáng để vứt bỏ cả
             // phán quyết phân loại, vốn là giá trị chính của lệnh gọi này.

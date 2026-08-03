@@ -63,6 +63,38 @@ class ClassificationResponseParserTest {
     }
 
     @Test
+    fun `maintenance drops an intervention level the model wrongly supplied`() {
+        // Luật cứng của framework: MAINTENANCE không cần cấp can thiệp nào.
+        // Model nhỏ hay vi phạm chỗ này, nên ép ở parser thay vì tin prompt.
+        val outcome = parse(
+            """
+            {"isMaintenance":true,"stateRetained":false,"hasFeedbackSignal":false,
+             "adjustsBasedOnFeedback":false,"interventionLevel":"EXECUTION",
+             "loopLabel":"ăn trưa","summary":"x"}
+            """.trimIndent(),
+        ).getOrThrow()
+
+        assertEquals(LoopType.MAINTENANCE, outcome.classification.loopType)
+        assertNull(outcome.classification.interventionLevel)
+    }
+
+    @Test
+    fun `non-maintenance keeps the intervention level the model supplied`() {
+        val outcome = parse(
+            """
+            {"isMaintenance":false,"stateRetained":true,"hasFeedbackSignal":true,
+             "adjustsBasedOnFeedback":true,"interventionLevel":"EXECUTION",
+             "loopLabel":"x","summary":"y"}
+            """.trimIndent(),
+        ).getOrThrow()
+
+        // GROWTH được phép có cấp can thiệp — "đang phát triển nhưng thực thi
+        // chưa tốt" là trạng thái hợp lệ trong framework.
+        assertEquals(LoopType.GROWTH, outcome.classification.loopType)
+        assertEquals(InterventionLevel.EXECUTION, outcome.classification.interventionLevel)
+    }
+
+    @Test
     fun `classifiedByModel records the model that actually answered`() {
         val outcome = parse(
             """

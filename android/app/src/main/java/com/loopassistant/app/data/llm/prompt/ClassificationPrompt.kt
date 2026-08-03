@@ -38,8 +38,13 @@ Do not report loopType directly. Instead:
    something was NOT done, the corresponding criterion is false — do not assume the user did it
    anyway. All three true means the loop is GROWTH; anything else means it is DECAY.
    When isMaintenance is true, set all three criteria fields to false (they are not evaluated).
-3. Decide interventionLevel — null if isMaintenance is true, otherwise pick the level that best
-   matches where the user is stuck:
+3. Decide interventionLevel.
+   - null when isMaintenance is true.
+   - When the loop came out DECAY you MUST name a level — a decay loop is by definition stuck
+     somewhere, so null is never correct there.
+   - When the loop came out GROWTH, name a level only if the entry shows a specific stall worth
+     acting on; otherwise null.
+   Pick the level that best matches where the user is stuck:
    - EXECUTION: the user knows what to do but isn't doing it right now (a task-level stall).
    - STRUCTURE: the user lacks a plan, system, or clear next step (a planning-level stall).
    - EXISTENCE: the user is questioning motivation, meaning, or whether this is worth doing at all.
