@@ -2,8 +2,10 @@ package com.loopassistant.app.di
 
 import com.loopassistant.app.data.repository.LoopClassifierRepositoryImpl
 import com.loopassistant.app.data.repository.LoopEntryRepositoryImpl
+import com.loopassistant.app.data.repository.LoopRepositoryImpl
 import com.loopassistant.app.domain.loop.LoopClassifierRepository
 import com.loopassistant.app.domain.loop.LoopEntryRepository
+import com.loopassistant.app.domain.loop.LoopRepository
 import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
@@ -25,4 +27,10 @@ abstract class RepositoryModule {
     abstract fun bindLoopEntryRepository(
         impl: LoopEntryRepositoryImpl,
     ): LoopEntryRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindLoopRepository(
+        impl: LoopRepositoryImpl,
+    ): LoopRepository
 }

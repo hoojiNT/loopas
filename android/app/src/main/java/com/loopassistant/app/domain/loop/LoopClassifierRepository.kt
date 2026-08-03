@@ -10,8 +10,17 @@ package com.loopassistant.app.domain.loop
  */
 interface LoopClassifierRepository {
 
-    /** Phân loại một entry đơn lẻ — dùng model rẻ (Haiku) theo mặc định */
-    suspend fun classify(transcript: String): Result<LoopClassification>
+    /**
+     * Phân loại một entry đơn lẻ — dùng model rẻ (Haiku) theo mặc định.
+     *
+     * [activeLoops] là danh sách ứng viên để LLM gom entry này vào một vòng
+     * lặp sẵn có thay vì đặt nhãn mới mỗi lần. Danh sách rỗng nghĩa là chưa
+     * có loop nào, LLM sẽ luôn đề xuất nhãn mới.
+     */
+    suspend fun classify(
+        transcript: String,
+        activeLoops: List<Loop>,
+    ): Result<ClassificationOutcome>
 
     /**
      * Tóm tắt nhiều entry theo cadence — dùng model mạnh hơn (Sonnet) vì

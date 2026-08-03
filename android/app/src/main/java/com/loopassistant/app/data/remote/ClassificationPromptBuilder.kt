@@ -5,6 +5,7 @@ import com.loopassistant.app.data.remote.dto.AnthropicMessageRequest
 import com.loopassistant.app.data.remote.dto.AnthropicOutputConfig
 import com.loopassistant.app.data.remote.dto.AnthropicOutputFormat
 import com.loopassistant.app.domain.loop.InterventionLevel
+import com.loopassistant.app.domain.loop.Loop
 import com.loopassistant.app.domain.loop.LoopEntry
 import com.loopassistant.app.domain.loop.ReviewCadence
 import kotlinx.serialization.json.JsonArray
@@ -41,10 +42,40 @@ Do not report loopType directly. Instead:
    - EXECUTION: the user knows what to do but isn't doing it right now (a task-level stall).
    - STRUCTURE: the user lacks a plan, system, or clear next step (a planning-level stall).
    - EXISTENCE: the user is questioning motivation, meaning, or whether this is worth doing at all.
-4. Write a short (<=280 char), actionable summary of the entry.
+4. Identify which recurring loop this entry belongs to. The user message lists the loops already
+   known, one per line as "[id] label".
+   - If the entry is another iteration of one of those loops, set matchedLoopId to that exact id
+     and set loopLabel to that loop's existing label, unchanged.
+   - Otherwise set matchedLoopId to null and invent a short loopLabel (2-5 words) naming the
+     recurring activity, not this one occurrence. Name the activity ("đọc sách kỹ thuật"),
+     never the moment ("đọc sách tối nay").
+   - Prefer matching an existing loop over inventing a near-duplicate label.
+5. Write a short (<=280 char), actionable summary of the entry.
 
 Respond only with JSON matching the provided schema.
 """
+
+private const val NO_EXISTING_LOOPS = "(none yet)"
+
+/**
+ * Danh sách loop đi vào user message chứ KHÔNG vào system prompt: system prompt
+ * phải giữ nguyên byte-for-byte giữa các lần gọi thì prompt caching (mục 3.3
+ * architecture.md) mới có tác dụng, mà danh sách loop thì đổi liên tục.
+ */
+private fun buildClassifyUserMessage(transcript: String, activeLoops: List<Loop>): String {
+    val loopList = activeLoops
+        .takeIf { it.isNotEmpty() }
+        ?.joinToString(separator = "\n") { "[${it.id}] ${it.label}" }
+        ?: NO_EXISTING_LOOPS
+
+    return """
+        Known loops:
+        $loopList
+
+        Entry:
+        $transcript
+    """.trimIndent()
+}
 
 private fun classifyResponseJsonSchema(): JsonObject = buildJsonObject {
     put("type", "object")
@@ -60,6 +91,13 @@ private fun classifyResponseJsonSchema(): JsonObject = buildJsonObject {
                 JsonArray(InterventionLevel.entries.map { JsonPrimitive(it.name) } + JsonNull),
             )
         })
+        put("loopLabel", buildJsonObject {
+            put("type", "string")
+            put("maxLength", 60)
+        })
+        put("matchedLoopId", buildJsonObject {
+            put("type", JsonArray(listOf(JsonPrimitive("string"), JsonPrimitive("null"))))
+        })
         put("summary", buildJsonObject {
             put("type", "string")
             put("maxLength", 280)
@@ -73,6 +111,7 @@ private fun classifyResponseJsonSchema(): JsonObject = buildJsonObject {
                 "stateRetained",
                 "hasFeedbackSignal",
                 "adjustsBasedOnFeedback",
+                "loopLabel",
                 "summary",
             ).map { JsonPrimitive(it) },
         ),
@@ -80,11 +119,16 @@ private fun classifyResponseJsonSchema(): JsonObject = buildJsonObject {
     put("additionalProperties", false)
 }
 
-fun buildClassificationRequest(transcript: String): AnthropicMessageRequest = AnthropicMessageRequest(
+fun buildClassificationRequest(
+    transcript: String,
+    activeLoops: List<Loop>,
+): AnthropicMessageRequest = AnthropicMessageRequest(
     model = CLASSIFICATION_MODEL,
     max_tokens = 512,
     system = CLASSIFY_SYSTEM_PROMPT.trim(),
-    messages = listOf(AnthropicMessage(role = "user", content = transcript)),
+    messages = listOf(
+        AnthropicMessage(role = "user", content = buildClassifyUserMessage(transcript, activeLoops)),
+    ),
     output_config = AnthropicOutputConfig(
         format = AnthropicOutputFormat(json_schema = classifyResponseJsonSchema()),
     ),

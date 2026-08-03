@@ -34,6 +34,48 @@ Một loop (không phải MAINTENANCE) chỉ là GROWTH khi **cả ba** điều 
 Ba giá trị này do LLM (tầng Reasoning) suy ra từ transcript, không phải
 người dùng tự đánh giá — vì tự đánh giá dễ thiên vị lạc quan.
 
+Nhưng lưu ý giới hạn: LLM chỉ nhìn thấy **một** transcript, trong khi
+`stateRetained` theo định nghĩa là thuộc tính "qua mỗi vòng". Vì vậy phán
+quyết per-entry chỉ là **ảnh chụp**; verdict ở cấp vòng lặp phải đến từ
+`LoopHealth` (xem dưới).
+
+## Loop và LoopEntry (`Loop` / `LoopEntry`)
+
+Đây là hai khái niệm khác nhau, đừng nhầm:
+
+- **`LoopEntry`** — một lần ghi nhận, sinh ra từ một lần vuốt-gesture + nói.
+- **`Loop`** — bản thân vòng lặp lặp đi lặp lại, có danh tính và tên riêng
+  (ví dụ "đọc sách kỹ thuật"), tồn tại qua nhiều `LoopEntry`.
+
+`LoopEntry.loopId` nối hai thứ lại. Không có `Loop`, framework chạy mù: không
+đo được cái gì "được giữ lại qua mỗi vòng", cũng không biết một loop đã mắc
+kẹt ở cấp EXECUTION bao nhiêu lần.
+
+**Cách gom cụm:** danh sách loop đang ACTIVE được gửi kèm trong *user message*
+của lệnh gọi classify (không phải system prompt — system prompt phải giữ
+nguyên byte-for-byte thì prompt caching mới có tác dụng). LLM trả về
+`matchedLoopId` (gom vào loop sẵn có) hoặc `loopLabel` mới. Client **không tin
+`matchedLoopId` một cách mù quáng** — id phải nằm trong đúng danh sách vừa gửi
+đi, nếu không thì rơi về tra cứu theo nhãn đã chuẩn hoá
+(`Loop.normalizeLabel`), vốn có unique index ở DB chống trùng.
+
+`LoopStatus.ARCHIVED` chính là hiện thực của một can thiệp cấp EXISTENCE —
+trả lời "không" cho câu hỏi "loop này có nên tồn tại nữa không?".
+
+## Sức khỏe vòng lặp (`LoopHealth`)
+
+Tổng hợp cục bộ từ nhiều `LoopEntry` của cùng một `Loop`, **không tốn thêm
+lệnh gọi LLM** — đây là cách trả `stateRetained` về đúng bản chất "đo qua
+nhiều vòng" mà vẫn giữ chi phí ở mức mục 3.3 architecture.md yêu cầu.
+
+| Thuộc tính | Ý nghĩa |
+|---|---|
+| `growthRatio` | Tỉ lệ growth, tính trên entry có chiều growth/decay — MAINTENANCE bị loại vì không có chiều đó |
+| `consecutiveExecutionCount` | Số entry mới nhất liên tiếp ở cấp EXECUTION |
+| `stuckAtExecution` | Cờ cảnh báo trung tâm: loop liên tục cần "cố gắng hơn" mà không tiến triển → tín hiệu đi lên STRUCTURE |
+| `dominantInterventionLevel` | Cấp can thiệp hay gặp nhất; khi hòa thì nghiêng về cấp **cao hơn**, vì mắc kẹt ở cấp thấp là thất bại điển hình |
+| `trend` | So nửa cũ với nửa mới của chuỗi entry: IMPROVING / STABLE / WORSENING / INSUFFICIENT_DATA |
+
 ## Ba cấp độ can thiệp (`InterventionLevel`)
 
 Áp dụng khi một loop không ổn (GROWTH hoặc DECAY — MAINTENANCE không cần
@@ -78,6 +120,16 @@ null nghĩa là chưa phân loại (`isUnclassified`), dù là do bị `InputPre
 lọc hay do lỗi mạng khi gọi LLM. Schema của cặp entity này phải khớp
 `shared/schema/loop-entry.json` — đừng sửa field ở đây mà không cập nhật
 schema chung.
+
+Hai điểm dễ sai khi đọc `LoopClassification`:
+
+- Cột đánh dấu "đã phân loại hay chưa" là **`source`**, không phải
+  `classifiedByModel`. Phán quyết do người dùng tự gắn
+  (`ClassificationSource.USER`) để `classifiedByModel = null` nhưng vẫn là một
+  phân loại hợp lệ. `classifiedByModel` chỉ phục vụ theo dõi chi phí.
+- `summary` **được phép rỗng**. Loại loop, tiêu chí và cấp can thiệp mới là
+  giá trị chính của một lần phân loại — không vứt cả kết quả chỉ vì LLM trả
+  về mô tả trống.
 
 `LoopClassifierRepository` là interface ở domain — implementation thật (gọi
 Anthropic trực tiếp ở Giai đoạn 1, hoặc gọi Cloudflare Worker ở Giai đoạn

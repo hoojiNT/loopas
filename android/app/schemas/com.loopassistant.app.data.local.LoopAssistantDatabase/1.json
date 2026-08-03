@@ -1,0 +1,78 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 1,
+    "identityHash": "95997dd6ffc09fa29ef25f2c13b173b2",
+    "entities": [
+      {
+        "tableName": "loop_entries",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `rawTranscript` TEXT NOT NULL, `loopType` TEXT, `interventionLevel` TEXT, `stateRetained` INTEGER, `hasFeedbackSignal` INTEGER, `adjustsBasedOnFeedback` INTEGER, `summary` TEXT, `classifiedByModel` TEXT, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdAt",
+            "columnName": "createdAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "rawTranscript",
+            "columnName": "rawTranscript",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "loopType",
+            "columnName": "loopType",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "interventionLevel",
+            "columnName": "interventionLevel",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "stateRetained",
+            "columnName": "stateRetained",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "hasFeedbackSignal",
+            "columnName": "hasFeedbackSignal",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "adjustsBasedOnFeedback",
+            "columnName": "adjustsBasedOnFeedback",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "summary",
+            "columnName": "summary",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "classifiedByModel",
+            "columnName": "classifiedByModel",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        }
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '95997dd6ffc09fa29ef25f2c13b173b2')"
+    ]
+  }
+}
