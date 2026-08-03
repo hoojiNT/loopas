@@ -25,6 +25,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.loopassistant.app.ui.theme.LoopAssistantTheme
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @AndroidEntryPoint
@@ -46,7 +47,7 @@ class QuickCaptureActivity : ComponentActivity() {
         setContent {
             LoopAssistantTheme {
                 Surface {
-                    QuickCaptureScreen(viewModel = viewModel)
+                    QuickCaptureScreen(viewModel = viewModel, onFinish = { finish() })
                 }
             }
         }
@@ -69,14 +70,16 @@ class QuickCaptureActivity : ComponentActivity() {
     }
 }
 
+private const val AUTO_FINISH_DELAY_MS = 900L
+
 @Composable
-private fun QuickCaptureScreen(viewModel: QuickCaptureViewModel) {
+private fun QuickCaptureScreen(viewModel: QuickCaptureViewModel, onFinish: () -> Unit) {
     val uiState by viewModel.uiState.collectAsState()
 
     LaunchedEffect(uiState) {
-        if (uiState is QuickCaptureUiState.Done) {
-            // Phase 1: rely on the user backgrounding/closing manually, or wire
-            // an auto-finish() here once this Activity has an ActivityFinisher hook.
+        if (uiState is QuickCaptureUiState.Done || uiState is QuickCaptureUiState.DoneUnclassified) {
+            delay(AUTO_FINISH_DELAY_MS)
+            onFinish()
         }
     }
 
@@ -85,6 +88,8 @@ private fun QuickCaptureScreen(viewModel: QuickCaptureViewModel) {
             is QuickCaptureUiState.Listening -> Text("Listening…", style = MaterialTheme.typography.headlineSmall)
             is QuickCaptureUiState.Submitting -> CircularProgressIndicator()
             is QuickCaptureUiState.Done -> Text("Saved.", style = MaterialTheme.typography.headlineSmall)
+            is QuickCaptureUiState.DoneUnclassified ->
+                Text("Đã lưu (chưa phân loại).", style = MaterialTheme.typography.headlineSmall)
             is QuickCaptureUiState.Error -> Text(state.message, style = MaterialTheme.typography.bodyMedium)
         }
     }

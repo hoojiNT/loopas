@@ -1,5 +1,6 @@
 package com.loopassistant.app.data.repository
 
+import android.util.Log
 import com.loopassistant.app.data.local.LoopEntryDao
 import com.loopassistant.app.data.local.toDomain
 import com.loopassistant.app.data.local.toEntity
@@ -48,7 +49,8 @@ class LoopEntryRepositoryImpl @Inject constructor(
                     classification = classification,
                 )
             },
-            onFailure = {
+            onFailure = { error ->
+                Log.w(TAG, "Classification failed, saving entry as unclassified", error)
                 LoopEntry(
                     id = UUID.randomUUID().toString(),
                     createdAt = Instant.now(),
@@ -59,5 +61,9 @@ class LoopEntryRepositoryImpl @Inject constructor(
         )
         dao.insert(entry.toEntity())
         return Result.success(entry)
+    }
+
+    private companion object {
+        const val TAG = "LoopEntryRepository"
     }
 }

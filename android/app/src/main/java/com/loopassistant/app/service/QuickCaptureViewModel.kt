@@ -13,6 +13,7 @@ sealed interface QuickCaptureUiState {
     data object Listening : QuickCaptureUiState
     data object Submitting : QuickCaptureUiState
     data object Done : QuickCaptureUiState
+    data object DoneUnclassified : QuickCaptureUiState
     data class Error(val message: String) : QuickCaptureUiState
 }
 
@@ -28,7 +29,13 @@ class QuickCaptureViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.value = QuickCaptureUiState.Submitting
             loopEntryRepository.submitTranscript(transcript)
-                .onSuccess { _uiState.value = QuickCaptureUiState.Done }
+                .onSuccess { entry ->
+                    _uiState.value = if (entry.isUnclassified) {
+                        QuickCaptureUiState.DoneUnclassified
+                    } else {
+                        QuickCaptureUiState.Done
+                    }
+                }
                 .onFailure { _uiState.value = QuickCaptureUiState.Error(it.message ?: "Unknown error") }
         }
     }
