@@ -1,17 +1,13 @@
 package com.loopassistant.app.data.repository
 
-import android.util.Log
 import com.loopassistant.app.data.local.LoopEntryDao
 import com.loopassistant.app.data.local.toDomain
 import com.loopassistant.app.data.local.toEntity
-import com.loopassistant.app.domain.loop.ClassificationOutcome
 import com.loopassistant.app.domain.loop.InputPreFilter
-import com.loopassistant.app.domain.loop.Loop
 import com.loopassistant.app.domain.loop.LoopClassification
-import com.loopassistant.app.domain.loop.LoopClassifierRepository
 import com.loopassistant.app.domain.loop.LoopEntry
 import com.loopassistant.app.domain.loop.LoopEntryRepository
-import com.loopassistant.app.domain.loop.LoopRepository
+import com.loopassistant.app.work.ClassifyScheduler
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.time.Instant
@@ -20,8 +16,7 @@ import javax.inject.Inject
 
 class LoopEntryRepositoryImpl @Inject constructor(
     private val dao: LoopEntryDao,
-    private val classifier: LoopClassifierRepository,
-    private val loopRepository: LoopRepository,
+    private val classifyScheduler: ClassifyScheduler,
 ) : LoopEntryRepository {
 
     private val inputPreFilter = InputPreFilter()
@@ -35,66 +30,52 @@ class LoopEntryRepositoryImpl @Inject constructor(
     override suspend fun getEntriesForLoop(loopId: String): List<LoopEntry> =
         dao.getByLoopId(loopId).map { it.toDomain() }
 
+    override suspend fun getEntry(entryId: String): LoopEntry? = dao.getById(entryId)?.toDomain()
+
+    /**
+     * Lưu trước, phân loại sau. Ghi nhận là thao tác local-first: nó phải thành
+     * công kể cả khi mất mạng, khi model chưa nạp, hay khi nhà cung cấp mất vài
+     * phút mới trả lời.
+     */
     override suspend fun submitTranscript(transcript: String): Result<LoopEntry> {
         val trimmed = transcript.trim()
         val mostRecent = dao.getMostRecent()
 
-        val skipReason = inputPreFilter.shouldSkipClassification(trimmed, mostRecent?.rawTranscript)
-        if (skipReason != null) {
-            return Result.success(persist(trimmed, loopId = null, classification = null))
-        }
-
-        val activeLoops = loopRepository.getActiveLoops()
-
-        return classifier.classify(trimmed, activeLoops).fold(
-            onSuccess = { outcome ->
-                val loop = resolveLoop(outcome, activeLoops)
-                Result.success(persist(trimmed, loop?.id, outcome.classification))
-            },
-            onFailure = { error ->
-                Log.w(TAG, "Classification failed, saving entry as unclassified", error)
-                Result.success(persist(trimmed, loopId = null, classification = null))
-            },
-        )
-    }
-
-    /**
-     * Chỉ tin [ClassificationOutcome.matchedLoopId] khi id đó thật sự nằm trong
-     * danh sách đã gửi đi — model có thể bịa ra id không tồn tại, và một
-     * foreign key hỏng còn tệ hơn một loop trùng.
-     *
-     * Không khớp được thì rơi về tra-cứu-theo-nhãn, vốn tự chống trùng qua
-     * unique index trên `normalizedLabel`.
-     */
-    private suspend fun resolveLoop(
-        outcome: ClassificationOutcome,
-        activeLoops: List<Loop>,
-    ): Loop? {
-        val matched = outcome.matchedLoopId?.let { id -> activeLoops.firstOrNull { it.id == id } }
-        if (matched != null) return matched
-
-        return outcome.loopLabel
-            .takeIf { it.isNotBlank() }
-            ?.let { loopRepository.findOrCreateByLabel(it) }
-    }
-
-    private suspend fun persist(
-        transcript: String,
-        loopId: String?,
-        classification: LoopClassification?,
-    ): LoopEntry {
         val entry = LoopEntry(
             id = UUID.randomUUID().toString(),
             createdAt = Instant.now(),
-            rawTranscript = transcript,
-            loopId = loopId,
-            classification = classification,
+            rawTranscript = trimmed,
+            loopId = null,
+            classification = null,
         )
         dao.insert(entry.toEntity())
-        return entry
+
+        // Entry bị lọc vẫn được lưu để review thủ công, nhưng không tốn một lệnh
+        // gọi LLM — đúng mục cost control ở phía client (3.1 architecture.md).
+        val skipReason = inputPreFilter.shouldSkipClassification(trimmed, mostRecent?.rawTranscript)
+        if (skipReason == null) {
+            classifyScheduler.schedule(entry.id)
+        }
+
+        return Result.success(entry)
     }
 
-    private companion object {
-        const val TAG = "LoopEntryRepository"
+    override suspend fun applyClassification(
+        entryId: String,
+        loopId: String?,
+        classification: LoopClassification,
+    ) {
+        dao.updateClassification(
+            entryId = entryId,
+            loopId = loopId,
+            loopType = classification.loopType,
+            interventionLevel = classification.interventionLevel,
+            stateRetained = classification.criteria.stateRetained,
+            hasFeedbackSignal = classification.criteria.hasFeedbackSignal,
+            adjustsBasedOnFeedback = classification.criteria.adjustsBasedOnFeedback,
+            summary = classification.summary,
+            classifiedByModel = classification.classifiedByModel,
+            source = classification.source,
+        )
     }
 }

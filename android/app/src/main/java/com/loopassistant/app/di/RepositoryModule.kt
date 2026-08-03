@@ -1,5 +1,7 @@
 package com.loopassistant.app.di
 
+import com.loopassistant.app.data.llm.LlmClient
+import com.loopassistant.app.data.llm.LlmClientRouter
 import com.loopassistant.app.data.repository.LoopClassifierRepositoryImpl
 import com.loopassistant.app.data.repository.LoopEntryRepositoryImpl
 import com.loopassistant.app.data.repository.LoopRepositoryImpl
@@ -33,4 +35,10 @@ abstract class RepositoryModule {
     abstract fun bindLoopRepository(
         impl: LoopRepositoryImpl,
     ): LoopRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindLlmClient(
+        impl: LlmClientRouter,
+    ): LlmClient
 }

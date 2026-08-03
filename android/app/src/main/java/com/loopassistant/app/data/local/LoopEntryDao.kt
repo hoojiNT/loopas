@@ -4,6 +4,9 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import com.loopassistant.app.domain.loop.ClassificationSource
+import com.loopassistant.app.domain.loop.InterventionLevel
+import com.loopassistant.app.domain.loop.LoopType
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -29,4 +32,35 @@ interface LoopEntryDao {
 
     @Query("UPDATE loop_entries SET loopId = :loopId WHERE id = :entryId")
     suspend fun updateLoopId(entryId: String, loopId: String?)
+
+    @Query("SELECT * FROM loop_entries WHERE id = :entryId")
+    suspend fun getById(entryId: String): LoopEntryEntity?
+
+    @Query(
+        """
+        UPDATE loop_entries SET
+            loopId = :loopId,
+            loopType = :loopType,
+            interventionLevel = :interventionLevel,
+            stateRetained = :stateRetained,
+            hasFeedbackSignal = :hasFeedbackSignal,
+            adjustsBasedOnFeedback = :adjustsBasedOnFeedback,
+            summary = :summary,
+            classifiedByModel = :classifiedByModel,
+            source = :source
+        WHERE id = :entryId
+        """,
+    )
+    suspend fun updateClassification(
+        entryId: String,
+        loopId: String?,
+        loopType: LoopType,
+        interventionLevel: InterventionLevel?,
+        stateRetained: Boolean,
+        hasFeedbackSignal: Boolean,
+        adjustsBasedOnFeedback: Boolean,
+        summary: String,
+        classifiedByModel: String?,
+        source: ClassificationSource,
+    )
 }

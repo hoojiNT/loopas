@@ -1,9 +1,7 @@
-package com.loopassistant.app.data.remote
+package com.loopassistant.app.data.llm.prompt
 
-import com.loopassistant.app.data.remote.dto.AnthropicMessage
-import com.loopassistant.app.data.remote.dto.AnthropicMessageRequest
-import com.loopassistant.app.data.remote.dto.AnthropicOutputConfig
-import com.loopassistant.app.data.remote.dto.AnthropicOutputFormat
+import com.loopassistant.app.data.llm.LlmRequest
+import com.loopassistant.app.data.llm.LlmTask
 import com.loopassistant.app.domain.loop.InterventionLevel
 import com.loopassistant.app.domain.loop.Loop
 import com.loopassistant.app.domain.loop.LoopEntry
@@ -16,27 +14,30 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /**
- * Model tier for Phase 1 classification: cheap/fast Haiku, per the architecture's
- * cost-tiering strategy. Escalate to Sonnet only for cross-entry summarization.
+ * Nội dung prompt — trung lập với nhà cung cấp. Hình dạng request (Anthropic
+ * `output_config` vs OpenAI `response_format`, tên model, trần token) là việc
+ * của từng [com.loopassistant.app.data.llm.LlmClient].
  */
-const val CLASSIFICATION_MODEL = "claude-haiku-4-5"
-
-/** Used for [buildSummarizeRequest] — needs to detect patterns across many entries. */
-const val SUMMARIZATION_MODEL = "claude-sonnet-4-5"
 
 private const val CLASSIFY_SYSTEM_PROMPT = """
 You classify a short personal note ("loop entry") describing a moment in the user's day, using
 a self-improvement framework with three loop types: MAINTENANCE, GROWTH, DECAY.
 
+Use only the framework defined below. Do not invent your own criteria or rename these fields.
+
 Do not report loopType directly. Instead:
-1. Decide isMaintenance: true if this is a maintenance activity that just needs to not fail
-   (eating, sleeping, hygiene) and has no growth/decay dimension worth evaluating.
+1. Decide isMaintenance: true ONLY if this is a biological upkeep activity that just needs to not
+   fail (eating, sleeping, hygiene, commuting) and has no growth/decay dimension worth evaluating.
+   Learning, practising, building, and relationship activities are NEVER maintenance, even when
+   they went badly — a poorly executed learning loop is DECAY, not MAINTENANCE.
 2. If isMaintenance is false, assess three yes/no criteria based on the transcript:
    - stateRetained: does something carry over between repetitions (knowledge, skill, a system, a relationship)?
    - hasFeedbackSignal: is there real evidence of outcome, not just a subjective feeling?
    - adjustsBasedOnFeedback: does the user's action actually change based on that feedback?
-   All three true means the loop is GROWTH; anything else means it is DECAY. When isMaintenance
-   is true, set all three criteria fields to false (they are not evaluated).
+   Judge each one only on what the transcript actually says. If the transcript states that
+   something was NOT done, the corresponding criterion is false — do not assume the user did it
+   anyway. All three true means the loop is GROWTH; anything else means it is DECAY.
+   When isMaintenance is true, set all three criteria fields to false (they are not evaluated).
 3. Decide interventionLevel — null if isMaintenance is true, otherwise pick the level that best
    matches where the user is stuck:
    - EXECUTION: the user knows what to do but isn't doing it right now (a task-level stall).
@@ -48,21 +49,23 @@ Do not report loopType directly. Instead:
      and set loopLabel to that loop's existing label, unchanged.
    - Otherwise set matchedLoopId to null and invent a short loopLabel (2-5 words) naming the
      recurring activity, not this one occurrence. Name the activity ("đọc sách kỹ thuật"),
-     never the moment ("đọc sách tối nay").
+     never the moment ("đọc sách tối nay"). Write the label in the same language as the entry.
    - Prefer matching an existing loop over inventing a near-duplicate label.
-5. Write a short (<=280 char), actionable summary of the entry.
+5. Write a short (<=280 char), actionable summary of the entry, in the same language as the entry.
 
 Respond only with JSON matching the provided schema.
 """
 
 private const val NO_EXISTING_LOOPS = "(none yet)"
 
+const val CLASSIFY_SCHEMA_NAME = "loop_classification"
+
 /**
  * Danh sách loop đi vào user message chứ KHÔNG vào system prompt: system prompt
  * phải giữ nguyên byte-for-byte giữa các lần gọi thì prompt caching (mục 3.3
  * architecture.md) mới có tác dụng, mà danh sách loop thì đổi liên tục.
  */
-private fun buildClassifyUserMessage(transcript: String, activeLoops: List<Loop>): String {
+internal fun buildClassifyUserMessage(transcript: String, activeLoops: List<Loop>): String {
     val loopList = activeLoops
         .takeIf { it.isNotEmpty() }
         ?.joinToString(separator = "\n") { "[${it.id}] ${it.label}" }
@@ -77,7 +80,11 @@ private fun buildClassifyUserMessage(transcript: String, activeLoops: List<Loop>
     """.trimIndent()
 }
 
-private fun classifyResponseJsonSchema(): JsonObject = buildJsonObject {
+/**
+ * JSON Schema trần. Anthropic nhận thẳng dạng này ở `output_config.format.json_schema`;
+ * OpenAI-compatible bọc thêm một lớp `{name, strict, schema}` — xem từng client.
+ */
+fun classifyResponseJsonSchema(): JsonObject = buildJsonObject {
     put("type", "object")
     put("properties", buildJsonObject {
         put("isMaintenance", buildJsonObject { put("type", "boolean") })
@@ -119,29 +126,15 @@ private fun classifyResponseJsonSchema(): JsonObject = buildJsonObject {
     put("additionalProperties", false)
 }
 
-fun buildClassificationRequest(
-    transcript: String,
-    activeLoops: List<Loop>,
-): AnthropicMessageRequest = AnthropicMessageRequest(
-    model = CLASSIFICATION_MODEL,
-    max_tokens = 512,
-    system = CLASSIFY_SYSTEM_PROMPT.trim(),
-    messages = listOf(
-        AnthropicMessage(role = "user", content = buildClassifyUserMessage(transcript, activeLoops)),
-    ),
-    output_config = AnthropicOutputConfig(
-        format = AnthropicOutputFormat(json_schema = classifyResponseJsonSchema()),
-    ),
+fun buildClassifyRequest(transcript: String, activeLoops: List<Loop>): LlmRequest = LlmRequest(
+    task = LlmTask.CLASSIFY,
+    systemPrompt = CLASSIFY_SYSTEM_PROMPT.trim(),
+    userMessage = buildClassifyUserMessage(transcript, activeLoops),
+    jsonSchema = classifyResponseJsonSchema(),
+    schemaName = CLASSIFY_SCHEMA_NAME,
 )
 
-fun buildSummarizeRequest(entries: List<LoopEntry>, cadence: ReviewCadence): AnthropicMessageRequest {
-    val system = """
-        You help the user reflect on their self-improvement loops. Answer the following question
-        based only on the loop entries provided, in Vietnamese, in a few short sentences:
-
-        ${cadence.promptVi}
-    """.trimIndent()
-
+fun buildSummarizeRequest(entries: List<LoopEntry>, cadence: ReviewCadence): LlmRequest {
     val transcriptDump = entries.joinToString(separator = "\n") { entry ->
         val classification = entry.classification
         if (classification != null) {
@@ -151,10 +144,14 @@ fun buildSummarizeRequest(entries: List<LoopEntry>, cadence: ReviewCadence): Ant
         }
     }
 
-    return AnthropicMessageRequest(
-        model = SUMMARIZATION_MODEL,
-        max_tokens = 1024,
-        system = system,
-        messages = listOf(AnthropicMessage(role = "user", content = transcriptDump)),
+    return LlmRequest(
+        task = LlmTask.SUMMARIZE,
+        systemPrompt = """
+            You help the user reflect on their self-improvement loops. Answer the following question
+            based only on the loop entries provided, in Vietnamese, in a few short sentences:
+
+            ${cadence.promptVi}
+        """.trimIndent(),
+        userMessage = transcriptDump,
     )
 }

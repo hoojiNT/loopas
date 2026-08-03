@@ -56,6 +56,29 @@
 
 **Quan trọng cho cost control ở phía client:** trước khi gọi LLM, client tự lọc — input rỗng, quá ngắn (<3 từ), hoặc trùng lặp với entry gần nhất thì không gọi API, tự lưu local với nhãn "chưa phân loại" để review thủ công sau. Giảm đáng kể số lượng call vô ích.
 
+#### Lớp trừu tượng nhà cung cấp LLM (`data/llm/`)
+
+Dưới `LoopClassifierRepository` có thêm một seam nữa: `LlmClient`. Repository lo nghiệp vụ (prompt gì, parse ra sao), `LlmClient` lo vận chuyển — nên đổi nhà cung cấp không đụng tới domain lẫn UI.
+
+```
+LoopClassifierRepository  (domain — nghiệp vụ)
+   └── LlmClient          (data — vận chuyển, trung lập)
+         ├── AnthropicLlmClient     → /v1/messages
+         └── OpenAiCompatLlmClient  → /v1/chat/completions
+               ├── LM Studio / Ollama / vLLM  (chạy local, dev)
+               └── Cloudflare Workers AI      (endpoint OpenAI-compatible)
+```
+
+Ba quyết định đáng ghi lại:
+
+1. **Request mang `LlmTask` (CLASSIFY/SUMMARIZE), không mang tên model.** Model tiering là chuyện riêng của từng nhà cung cấp — Anthropic map Haiku/Sonnet, LM Studio có thể chỉ nạp một model. Nhờ vậy nguyên tắc tiering ở mục 3.3 áp dụng được cho cả nhà cung cấp local.
+2. **Base URL và auth header là tham số của lệnh gọi** (`@Url` + `@HeaderMap`), không phải cấu hình lúc dựng Retrofit — người dùng đổi nhà cung cấp trong Settings mà không cần build lại. Đây cũng là thứ hiện thực hoá "mỗi người tự nhập key riêng" ở Giai đoạn 2.
+3. **`classifiedByModel` lấy từ response**, không phải hằng số biên dịch — cột này phục vụ theo dõi chi phí nên phải trung thực khi provider đổi.
+
+**Phân loại chạy nền (WorkManager).** Ghi nhận lưu ngay với `classification = null` rồi enqueue `ClassifyWorker`; kết quả về bằng notification. Cần thiết vì độ trễ nhà cung cấp không kiểm soát được (đo thực tế: một reasoning model 27B chạy local mất 4 phút 44 giây cho một lần phân loại) và vì mất mạng là chuyện bình thường — trước đây lỗi mạng khiến entry mắc kẹt vĩnh viễn ở trạng thái chưa phân loại.
+
+**Bẫy khi dev với server local trên emulator:** `10.0.2.2` là alias tới loopback của máy host, nhưng NAT user-mode của emulator ngắt kết nối khi server im lặng quá lâu (đo được: đứt sau 32 giây trong lúc model suy luận). Với model chậm, dựng `adb reverse tcp:1234 tcp:1234` rồi trỏ base URL vào `http://127.0.0.1:1234/v1/` để bỏ qua NAT.
+
 ### 3.2 Backend (Cloudflare Worker, TypeScript)
 
 Chỉ cần 2-3 endpoint, viết thẳng bằng TypeScript trên Worker — không cần framework nặng, có thể dùng Hono (router nhẹ, chuẩn phổ biến cho Workers) nếu muốn cấu trúc route rõ ràng hơn:
