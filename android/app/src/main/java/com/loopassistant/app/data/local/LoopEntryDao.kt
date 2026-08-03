@@ -11,12 +11,12 @@ interface LoopEntryDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(entity: LoopEntryEntity)
 
-    @Query("SELECT * FROM loop_entries ORDER BY timestamp DESC LIMIT :limit")
+    @Query("SELECT * FROM loop_entries ORDER BY createdAt DESC LIMIT :limit")
     fun getRecent(limit: Int): Flow<List<LoopEntryEntity>>
 
-    @Query("SELECT * FROM loop_entries ORDER BY timestamp DESC")
+    @Query("SELECT * FROM loop_entries ORDER BY createdAt DESC")
     fun getAll(): Flow<List<LoopEntryEntity>>
 
-    @Query("SELECT * FROM loop_entries ORDER BY timestamp DESC LIMIT 1")
+    @Query("SELECT * FROM loop_entries ORDER BY createdAt DESC LIMIT 1")
     suspend fun getMostRecent(): LoopEntryEntity?
 }

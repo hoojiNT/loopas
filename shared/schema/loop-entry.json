@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://loop-assistant/schema/loop-entry.json",
   "title": "LoopEntry",
-  "description": "A single captured loop entry, persisted locally (Room) and optionally synced (D1).",
+  "description": "A single captured loop entry, persisted locally (Room) and optionally synced (D1). classification fields are null until the entry has been classified.",
   "type": "object",
   "properties": {
     "id": {
@@ -10,7 +10,7 @@
       "format": "uuid",
       "description": "Client-generated unique identifier."
     },
-    "timestamp": {
+    "createdAt": {
       "type": "string",
       "format": "date-time",
       "description": "ISO-8601 timestamp of when the entry was captured."
@@ -21,24 +21,35 @@
     },
     "loopType": {
       "type": ["string", "null"],
-      "enum": ["UNKNOWN", "PROCRASTINATION", "AVOIDANCE", "RUMINATION", "OVERWHELM", "OTHER", null],
-      "description": "Classified loop category. Null until classified."
+      "enum": ["MAINTENANCE", "GROWTH", "DECAY", null],
+      "description": "Classified loop type. Null until classified."
     },
     "interventionLevel": {
       "type": ["string", "null"],
       "enum": ["EXECUTION", "STRUCTURE", "EXISTENCE", null],
-      "description": "Which of the 3 intervention levels this loop belongs to. Null until classified."
+      "description": "Which of the 3 intervention levels this loop belongs to. Always null for MAINTENANCE loops; null until classified otherwise."
+    },
+    "stateRetained": {
+      "type": ["boolean", "null"],
+      "description": "GrowthLoopCriteria: does something carry over between repetitions? Null until classified."
+    },
+    "hasFeedbackSignal": {
+      "type": ["boolean", "null"],
+      "description": "GrowthLoopCriteria: is there real evidence of outcome? Null until classified."
+    },
+    "adjustsBasedOnFeedback": {
+      "type": ["boolean", "null"],
+      "description": "GrowthLoopCriteria: does the user's action change based on that feedback? Null until classified."
     },
     "summary": {
       "type": ["string", "null"],
       "description": "Short LLM-generated summary of the entry. Null until classified."
     },
-    "classificationStatus": {
-      "type": "string",
-      "enum": ["PENDING", "CLASSIFIED", "UNCLASSIFIED", "FAILED"],
-      "description": "PENDING: not yet processed. CLASSIFIED: successfully classified by the LLM. UNCLASSIFIED: skipped by client-side pre-filter (empty/too short/duplicate). FAILED: classification call errored."
+    "classifiedByModel": {
+      "type": ["string", "null"],
+      "description": "Which model produced the classification (e.g. claude-haiku-4-5). Null until classified."
     }
   },
-  "required": ["id", "timestamp", "rawTranscript", "classificationStatus"],
+  "required": ["id", "createdAt", "rawTranscript"],
   "additionalProperties": false
 }

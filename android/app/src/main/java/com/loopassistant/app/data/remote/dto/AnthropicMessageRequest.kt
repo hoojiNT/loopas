@@ -8,7 +8,7 @@ data class AnthropicMessageRequest(
     val max_tokens: Int,
     val system: String,
     val messages: List<AnthropicMessage>,
-    val output_config: AnthropicOutputConfig,
+    val output_config: AnthropicOutputConfig? = null,
 )
 
 @Serializable

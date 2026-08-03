@@ -85,15 +85,20 @@ private fun LoopEntryList(entries: List<LoopEntry>, padding: PaddingValues) {
 
 @Composable
 private fun LoopEntryCard(entry: LoopEntry) {
+    val classification = entry.classification
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(entry.rawTranscript, style = MaterialTheme.typography.bodyLarge)
             Text(
-                "${entry.classificationStatus}" +
-                    (entry.interventionLevel?.let { " · $it" } ?: ""),
+                if (classification != null) {
+                    "${classification.loopType.displayNameVi}" +
+                        (classification.interventionLevel?.let { " · ${it.displayNameVi}" } ?: "")
+                } else {
+                    "Chưa phân loại"
+                },
                 style = MaterialTheme.typography.bodyMedium,
             )
-            entry.summary?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+            classification?.summary?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
         }
     }
 }

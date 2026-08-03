@@ -2,16 +2,29 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://loop-assistant/schema/classify-response.json",
   "title": "ClassifyResponse",
-  "description": "Structured output expected from the Claude classification call (POST /classify in Phase 2, or the direct Anthropic Messages call in Phase 1). Passed as output_config.format.schema in the Anthropic API request.",
+  "description": "Structured output expected from the Claude classification call (POST /classify in Phase 2, or the direct Anthropic Messages call in Phase 1). Passed as output_config.format.schema in the Anthropic API request. The client derives loopType from isMaintenance + the three criteria via GrowthLoopCriteria.resolveLoopType() rather than trusting a loopType field directly from the model.",
   "type": "object",
   "properties": {
-    "loopType": {
-      "type": "string",
-      "enum": ["UNKNOWN", "PROCRASTINATION", "AVOIDANCE", "RUMINATION", "OVERWHELM", "OTHER"]
+    "isMaintenance": {
+      "type": "boolean",
+      "description": "True if this is a maintenance activity (eating, sleeping, hygiene) with no growth/decay dimension worth evaluating."
+    },
+    "stateRetained": {
+      "type": "boolean",
+      "description": "Does something carry over between repetitions (knowledge, skill, a system, a relationship)? False when isMaintenance is true."
+    },
+    "hasFeedbackSignal": {
+      "type": "boolean",
+      "description": "Is there real evidence of outcome, not just a subjective feeling? False when isMaintenance is true."
+    },
+    "adjustsBasedOnFeedback": {
+      "type": "boolean",
+      "description": "Does the user's action actually change based on that feedback? False when isMaintenance is true."
     },
     "interventionLevel": {
-      "type": "string",
-      "enum": ["EXECUTION", "STRUCTURE", "EXISTENCE"]
+      "type": ["string", "null"],
+      "enum": ["EXECUTION", "STRUCTURE", "EXISTENCE", null],
+      "description": "Null when isMaintenance is true."
     },
     "summary": {
       "type": "string",
@@ -19,6 +32,12 @@
       "description": "Short, actionable summary of the loop entry."
     }
   },
-  "required": ["loopType", "interventionLevel", "summary"],
+  "required": [
+    "isMaintenance",
+    "stateRetained",
+    "hasFeedbackSignal",
+    "adjustsBasedOnFeedback",
+    "summary"
+  ],
   "additionalProperties": false
 }
