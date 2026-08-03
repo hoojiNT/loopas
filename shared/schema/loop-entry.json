@@ -1,0 +1,44 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://loop-assistant/schema/loop-entry.json",
+  "title": "LoopEntry",
+  "description": "A single captured loop entry, persisted locally (Room) and optionally synced (D1).",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Client-generated unique identifier."
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "description": "ISO-8601 timestamp of when the entry was captured."
+    },
+    "rawTranscript": {
+      "type": "string",
+      "description": "Raw text captured from voice (via SpeechRecognizer) or manual entry."
+    },
+    "loopType": {
+      "type": ["string", "null"],
+      "enum": ["UNKNOWN", "PROCRASTINATION", "AVOIDANCE", "RUMINATION", "OVERWHELM", "OTHER", null],
+      "description": "Classified loop category. Null until classified."
+    },
+    "interventionLevel": {
+      "type": ["string", "null"],
+      "enum": ["EXECUTION", "STRUCTURE", "EXISTENCE", null],
+      "description": "Which of the 3 intervention levels this loop belongs to. Null until classified."
+    },
+    "summary": {
+      "type": ["string", "null"],
+      "description": "Short LLM-generated summary of the entry. Null until classified."
+    },
+    "classificationStatus": {
+      "type": "string",
+      "enum": ["PENDING", "CLASSIFIED", "UNCLASSIFIED", "FAILED"],
+      "description": "PENDING: not yet processed. CLASSIFIED: successfully classified by the LLM. UNCLASSIFIED: skipped by client-side pre-filter (empty/too short/duplicate). FAILED: classification call errored."
+    }
+  },
+  "required": ["id", "timestamp", "rawTranscript", "classificationStatus"],
+  "additionalProperties": false
+}

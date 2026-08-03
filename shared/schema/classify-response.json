@@ -1,0 +1,24 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://loop-assistant/schema/classify-response.json",
+  "title": "ClassifyResponse",
+  "description": "Structured output expected from the Claude classification call (POST /classify in Phase 2, or the direct Anthropic Messages call in Phase 1). Passed as output_config.format.schema in the Anthropic API request.",
+  "type": "object",
+  "properties": {
+    "loopType": {
+      "type": "string",
+      "enum": ["UNKNOWN", "PROCRASTINATION", "AVOIDANCE", "RUMINATION", "OVERWHELM", "OTHER"]
+    },
+    "interventionLevel": {
+      "type": "string",
+      "enum": ["EXECUTION", "STRUCTURE", "EXISTENCE"]
+    },
+    "summary": {
+      "type": "string",
+      "maxLength": 280,
+      "description": "Short, actionable summary of the loop entry."
+    }
+  },
+  "required": ["loopType", "interventionLevel", "summary"],
+  "additionalProperties": false
+}

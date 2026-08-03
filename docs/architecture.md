@@ -1,0 +1,171 @@
+# Đề xuất kiến trúc: Loop Assistant (Android, open-source)
+
+> **Ghi chú handoff cho Claude Code:** tài liệu này là kiến trúc đã chốt, dùng làm nguồn tham chiếu khi scaffold và implement project. Ưu tiên bắt đầu từ Giai đoạn 1 (mục 5) — chưa cần dựng Worker/D1 ngay, tập trung vào Android client + gọi Claude API trực tiếp trước.
+
+**Mục tiêu:** sẵn sàng scale từ 1 người dùng (bạn) lên nhiều người dùng nếu open-source được đón nhận, đồng thời chi phí ở mức gần-0 khi ít người dùng và tăng tuyến tính (không tăng vọt) khi nhiều người dùng.
+
+---
+
+## 1. Nguyên tắc thiết kế nền tảng
+
+1. **Local-first, cloud-optional** — App phải dùng được 100% offline. Cloud chỉ phục vụ: (a) gọi LLM để phân loại/tóm tắt, (b) sync đa thiết bị (optional, không bắt buộc ở v1).
+2. **Serverless, không giữ server chạy 24/7** — Vì đây là app cá nhân/tải thấp, bất kỳ server nào chạy thường trực (EC2, ECS service kiểu long-running) đều là lãng phí. Dùng Lambda: trả tiền theo request, về 0 khi không ai dùng.
+3. **Tách rõ chi phí cố định vs. chi phí biến đổi** — On-device STT/storage = chi phí cố định = 0đ dù có 1 hay 10,000 người dùng. Gọi LLM = chi phí biến đổi = phải kiểm soát bằng model tiering + caching.
+4. **Không ship API key trong client open-source** — Đây là lỗi bảo mật phổ biến nhất khi mã nguồn mở một app có gọi LLM. Cần một backend proxy mỏng, dù chỉ 1 Lambda function.
+
+---
+
+## 2. Kiến trúc tổng quan (3 tầng, hạ tầng Cloudflare)
+
+```
+┌─────────────────────────┐
+│   Android Client         │  Kotlin + Compose
+│   (Room DB local-first)  │  Nguồn sự thật chính
+└───────────┬──────────────┘
+            │ HTTPS (chỉ khi cần gọi LLM hoặc sync)
+┌───────────▼──────────────┐
+│   Cloudflare Worker        │  TypeScript, native V8 isolate
+│   (thin proxy, stateless) │  Scale-to-zero, cold start ~ms
+└───────────┬──────────────┘
+            │
+┌───────────▼──────────────┐
+│  D1 (SQLite tại edge)      │  Config, sync data, quota
+│  + KV (cache, rate limit)  │
+│  + Claude API               │
+└────────────────────────────┘
+```
+
+**Điểm mấu chốt:** client KHÔNG bắt buộc phải gọi backend cho mọi thao tác. STT, lưu trữ local, review dashboard — tất cả chạy hoàn toàn trên máy, 0 round-trip mạng. Backend chỉ được gọi đúng lúc cần "trí tuệ" (phân loại loop, tóm tắt tuần) hoặc khi user bật đồng bộ.
+
+**Vì sao Cloudflare Workers thay vì AWS Lambda:** Worker chạy trên V8 isolate, không phải container — cold start tính bằng mili-giây (Lambda cold start tính bằng trăm mili-giây đến giây). Với một proxy mỏng gọi liên tục theo thao tác người dùng (mỗi lần vuốt gesture), độ trễ này ảnh hưởng trực tiếp UX. Giá cũng rẻ hơn ở tier thấp: Workers có free tier hào phóng (100,000 request/ngày), phù hợp giai đoạn cá nhân/early open-source.
+
+---
+
+## 3. Chi tiết từng tầng
+
+### 3.1 Client (Android)
+
+| Thành phần | Công nghệ | Lý do |
+|---|---|---|
+| UI | Kotlin + Jetpack Compose | Chuẩn hiện đại, dễ tìm contributor cho open-source |
+| Trigger gesture | AccessibilityService + overlay window | Không cần role Assistant hệ thống, đơn giản hơn nhiều |
+| Ghi âm + STT | `SpeechRecognizer` (Android built-in) | Miễn phí, on-device, không tốn API call |
+| Local DB | Room (SQLite) | Nguồn sự thật chính, hoạt động offline hoàn toàn |
+| Background sync | WorkManager | Đẩy dữ liệu lên cloud khi có mạng, không chặn UI |
+| Gọi API | Retrofit + OkHttp | Chuẩn, có interceptor để retry/cache |
+
+**Quan trọng cho cost control ở phía client:** trước khi gọi LLM, client tự lọc — input rỗng, quá ngắn (<3 từ), hoặc trùng lặp với entry gần nhất thì không gọi API, tự lưu local với nhãn "chưa phân loại" để review thủ công sau. Giảm đáng kể số lượng call vô ích.
+
+### 3.2 Backend (Cloudflare Worker, TypeScript)
+
+Chỉ cần 2-3 endpoint, viết thẳng bằng TypeScript trên Worker — không cần framework nặng, có thể dùng Hono (router nhẹ, chuẩn phổ biến cho Workers) nếu muốn cấu trúc route rõ ràng hơn:
+
+- `POST /classify` — nhận transcript, gọi Claude, trả JSON có cấu trúc (loại loop, cấp độ, tóm tắt)
+- `POST /sync` — nhận batch loop-entries từ client, ghi vào D1 (chỉ cần nếu bật multi-device)
+- `GET /weekly-summary` — tổng hợp dữ liệu tuần, gọi LLM 1 lần duy nhất cho cả tuần thay vì mỗi ngày
+
+**Vì sao TypeScript ở đây hợp lý:** đây là proxy mỏng — nhận request, gọi Claude API, format lại JSON trả về. Không có logic tính toán nặng, không cần hiệu năng CPU cao. TypeScript là ngôn ngữ native của Workers runtime — không qua bước biên dịch WASM như Rust/Go, nên vòng lặp phát triển (code → deploy → test) nhanh hơn, và không phải lo về giới hạn binding của workers-rs hay TinyGo.
+
+**Auth đơn giản cho open-source:** mỗi install tự sinh API key ở lần chạy đầu (lưu trong KV dưới dạng device-id → quota). Không cần OAuth phức tạp cho v1. Dùng Cloudflare Rate Limiting rule hoặc tự kiểm tra quota trong KV trước khi gọi Claude — chặn abuse mà không cần hạ tầng riêng.
+
+### 3.3 Chiến lược tối ưu chi phí LLM (phần quan trọng nhất)
+
+1. **Model tiering** — Việc phân loại loop (loại nào, cấp nào) là tác vụ đơn giản, dùng **Haiku**. Chỉ khi cần tóm tắt sâu, phát hiện pattern qua nhiều tuần mới escalate lên **Sonnet**. Chênh lệch giá giữa hai model đủ lớn để việc này quan trọng khi scale.
+2. **Prompt caching** — Anthropic API hỗ trợ cache phần system prompt (định nghĩa framework loop, format JSON output) — phần này lặp lại y hệt mỗi lần gọi, cache giúp giảm chi phí input token đáng kể trên các lần gọi sau.
+3. **Batch theo thời gian, không real-time cho mọi thứ** — Phân loại loop có thể real-time (cần phản hồi ngay để UX tốt), nhưng tóm tắt/pattern-detect nên gom theo batch (1 lần/ngày hoặc 1 lần/tuần) thay vì chạy ngay mỗi khi có entry mới.
+4. **Giới hạn cứng theo user** — Mỗi device-id có quota (ví dụ 50 lần gọi/ngày) set ở API Gateway, tránh trường hợp 1 user (hoặc bug ở client) làm chi phí tăng đột biến.
+
+### 3.4 Data layer (Cloudflare)
+
+- **D1 (SQLite tại edge), pay-per-request** — dùng cho sync data cần truy vấn có cấu trúc (timeline theo user, filter theo ngày/loại loop). Vì D1 là SQLite thật, schema thiết kế gần giống hệt Room DB ở client — giảm mismatch giữa local schema và remote schema, dễ maintain hơn so với NoSQL kiểu DynamoDB.
+- **KV (key-value tại edge)** — dùng cho dữ liệu đơn giản, đọc nhiều/ghi ít: device-id → quota, cache system prompt, rate-limit counter. KV có độ trễ đọc cực thấp nhờ phân tán toàn cầu, phù hợp việc check quota trước mỗi lần gọi Claude.
+- **Không cần Postgres/RDS riêng** — access pattern chỉ là "lấy timeline theo user", D1 xử lý tốt ở quy mô này mà không tốn chi phí cố định của một instance chạy 24/7.
+- **R2 cho voice backup (optional, tắt mặc định)** — nếu user muốn giữ file âm thanh gốc, lưu R2 với lifecycle rule tự xoá sau 30 ngày. R2 không tính phí egress (khác S3), phù hợp nếu sau này cần cho client tải lại file gốc.
+
+---
+
+## 4. Ước tính chi phí thực tế
+
+| Quy mô | Chi phí ước tính/tháng | Ghi chú |
+|---|---|---|
+| Chỉ mình bạn dùng | gần 0 — vài chục nghìn đồng | Chủ yếu là vài trăm lệnh gọi Haiku, Workers free tier đủ dùng |
+| ~100 người dùng active | Vài trăm nghìn đến 1-2 triệu đồng | D1/KV vẫn rẻ ở tier thấp, phần lớn chi phí là LLM |
+| ~10,000 người dùng | Cần đánh giá lại — đây là lúc cân nhắc thu phí hoặc giới hạn free tier | Ở quy mô này, chi phí LLM sẽ là phần chi phối, không phải hạ tầng |
+
+Điểm mạnh của kiến trúc serverless này: chi phí hạ tầng (Worker, D1, KV) gần như luôn nhỏ hơn nhiều so với chi phí LLM — nên việc "scale-ready" ở đây chủ yếu nằm ở việc kiểm soát LLM call, không phải lo hạ tầng sập.
+
+---
+
+## 5. Lộ trình triển khai theo giai đoạn (tránh over-engineer ngay từ đầu)
+
+**Giai đoạn 1 — Chỉ mình bạn dùng:**
+Client gọi thẳng Claude API bằng key riêng của bạn (lưu local, không commit vào git, dùng `local.properties` + `.gitignore`). Chưa cần backend. Chưa cần sync. Mục tiêu: chứng minh framework loop hoạt động tốt trong thực tế trước khi đầu tư hạ tầng.
+
+**Giai đoạn 2 — Chuẩn bị open-source:**
+Thêm Cloudflare Worker proxy để không ai phải tự có API key Anthropic mới dùng được app — hoặc, đơn giản hơn, để mỗi người tự nhập key riêng của họ trong Settings (giữ chi phí = 0 cho bạn, đơn giản hơn nhiều so với build backend). **Đây là lựa chọn hợp lý nhất cho open-source cá nhân** — tránh việc bạn phải gánh chi phí LLM cho người dùng khác.
+
+**Giai đoạn 3 — Nếu có nhiều người dùng thật sự muốn dùng chung backend của bạn:**
+Lúc đó mới bật quota system + rate limiting như mô tả ở mục 3.2-3.3.
+
+---
+
+## 7. Cấu trúc repo (monorepo)
+
+Lý do chọn monorepo thay vì tách riêng: solo maintainer, mỗi lần đổi format response `/classify` cần sửa cả worker lẫn client cùng lúc — 1 PR duy nhất dễ review và deploy đồng bộ hơn tách 2 repo.
+
+```
+loop-assistant/
+├── android/                          # Kotlin + Compose client
+│   ├── app/src/main/java/.../
+│   │   ├── ui/                       # Compose screens (dashboard, settings)
+│   │   ├── service/                  # AccessibilityService, overlay bubble
+│   │   ├── domain/                   # Logic thuần Kotlin, KHÔNG phụ thuộc Android
+│   │   │   └── loop/                 # LoopType, InterventionLevel, classify rules
+│   │   ├── data/
+│   │   │   ├── local/                # Room: entities, DAO
+│   │   │   ├── remote/               # Retrofit client gọi worker
+│   │   │   └── repository/           # LoopClassifierRepository (interface + impl)
+│   │   └── di/                       # Hilt modules
+│   └── build.gradle.kts
+│
+├── worker/                           # Cloudflare Worker, TypeScript
+│   ├── src/
+│   │   ├── routes/
+│   │   │   ├── classify.ts
+│   │   │   ├── sync.ts
+│   │   │   └── weekly-summary.ts
+│   │   ├── lib/
+│   │   │   ├── claude.ts             # Wrapper gọi Anthropic API + prompt caching
+│   │   │   ├── quota.ts              # Rate limit qua KV
+│   │   │   └── prompts.ts            # System prompt định nghĩa framework loop
+│   │   ├── db/
+│   │   │   ├── schema.sql            # D1 schema
+│   │   │   └── migrations/
+│   │   └── index.ts                  # Hono app entrypoint
+│   ├── wrangler.toml
+│   └── package.json
+│
+├── shared/schema/                    # Nguồn sự thật cho hợp đồng dữ liệu
+│   ├── loop-entry.json               # JSON Schema — định nghĩa 1 lần
+│   └── classify-response.json
+│
+├── docs/
+│   ├── architecture.md               # chính tài liệu này
+│   └── loop-framework.md             # manifesto / triết lý loop
+│
+├── .github/workflows/
+│   ├── android-ci.yml                # build + test APK mỗi PR
+│   └── worker-deploy.yml             # wrangler deploy khi merge main
+│
+└── README.md
+```
+
+**`shared/schema/` là điểm mấu chốt:** định nghĩa `LoopEntry` và response format của `/classify` bằng JSON Schema một lần duy nhất, rồi codegen ra hai phía — Kotlin data class cho client (qua `kotlinx.serialization`), Zod schema cho worker. Cách này khiến build lỗi ngay nếu ai đổi field mà quên cập nhật bên kia, thay vì lỗi runtime khó debug — đồng thời giải quyết đúng vấn đề D1 schema và Room schema lệch nhau.
+
+**`domain/` trong Android tách riêng khỏi Android framework:** chứa logic phân loại loop, quy tắc 3 cấp Execution/Structure/Existence, ở dạng Kotlin thuần không import `android.*`. Unit test nhanh không cần emulator, và tái sử dụng được nếu sau này port sang nền tảng khác.
+
+---
+
+## 8. Khuyến nghị cụ thể
+
+Với mục tiêu vừa nêu (scale-ready + cost-optimized) nhưng đang ở giai đoạn cá nhân, khuyến nghị: **bắt đầu Giai đoạn 1 ngay**, thiết kế Room DB schema và luồng gọi LLM sao cho dễ tách ra thành Worker sau này (ví dụ: đặt toàn bộ logic gọi Claude vào một `LoopClassifierRepository` interface — sau này chỉ cần đổi implementation từ "gọi trực tiếp Anthropic API" sang "gọi Worker của mình" mà không phải sửa UI).

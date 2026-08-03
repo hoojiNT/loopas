@@ -1,0 +1,15 @@
+# Local config (contains API key + machine-specific SDK path)
+local.properties
+
+# Build outputs
+**/build/
+.gradle/
+
+# IDE
+.idea/
+*.iml
+.DS_Store
+
+# Signing (future-proofing, none exist yet)
+*.jks
+*.keystore
