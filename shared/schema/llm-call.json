@@ -1,0 +1,74 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://loop-assistant/schema/llm-call.json",
+  "title": "LlmCall",
+  "description": "One row per LLM call: the ledger that turns architecture.md §3.3 (model tiering, prompt caching, InputPreFilter) from a set of intentions into something measurable. Before this existed, TokenUsage was built by every client and then discarded at the repository, so no cost decision in this project had ever been checked against a real number. Deliberately a separate table rather than columns on LoopEntry: an entry can be re-classified many times and each attempt costs money on its own, and loop-entry.json is a contract shared with a future Worker/D1 which has no business carrying accounting columns.",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Client-generated unique identifier."
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "ISO-8601 timestamp of when the call completed."
+    },
+    "task": {
+      "type": "string",
+      "enum": ["CLASSIFY", "SUMMARIZE"],
+      "description": "Which LlmTask this call served. Stored as a string rather than a constrained column so adding a task does not need a migration — the enum here documents today's values, it is not enforced by the client DB."
+    },
+    "provider": {
+      "type": "string",
+      "enum": ["ANTHROPIC", "OPENAI_COMPAT", "OPENROUTER"],
+      "description": "Provider selected at the time of the call. Recorded because the same modelId can be served through more than one provider, and cost per token differs between them."
+    },
+    "modelId": {
+      "type": "string",
+      "description": "Model that actually answered, read from the response — same rationale as LoopEntry.classifiedByModel. On OpenRouter this is the resolved slug, which may differ from what was requested."
+    },
+    "inputTokens": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Prompt tokens as counted by the provider's own tokenizer."
+    },
+    "outputTokens": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Completion tokens as counted by the provider's own tokenizer."
+    },
+    "reasoningTokens": {
+      "type": ["integer", "null"],
+      "minimum": 0,
+      "description": "Tokens spent on chain-of-thought, when the provider reports them. A reasoning model can spend 95% of its budget here before writing the first character of the answer — this is the number that tells you a token ceiling is too low."
+    },
+    "cachedInputTokens": {
+      "type": ["integer", "null"],
+      "minimum": 0,
+      "description": "Prompt tokens served from the provider's cache. This is the evidence that the byte-for-byte-identical system prompt rule is actually paying off; until this column existed the rule was followed on faith alone."
+    },
+    "costUsd": {
+      "type": ["number", "null"],
+      "minimum": 0,
+      "description": "USD the provider reports it charged for this call — a real figure, not an estimate from a price table. Null, NOT zero, when the provider does not report cost (local servers, Anthropic): 'not measurable' and 'free' are different facts and must not be collapsed."
+    },
+    "latencyMs": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Wall-clock time measured client-side, including network. This is what the user actually waits for, which is why it is measured here rather than taken from any provider-reported timing."
+    }
+  },
+  "required": [
+    "id",
+    "createdAt",
+    "task",
+    "provider",
+    "modelId",
+    "inputTokens",
+    "outputTokens",
+    "latencyMs"
+  ],
+  "additionalProperties": false
+}

@@ -209,6 +209,13 @@ fun SettingsScreen(
 
             HorizontalDivider()
 
+            SpendSection(
+                state = state,
+                onRefreshCredit = viewModel::refreshCreditBalance,
+            )
+
+            HorizontalDivider()
+
             Button(onClick = {
                 context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             }) {
@@ -219,3 +226,84 @@ fun SettingsScreen(
         }
     }
 }
+
+/**
+ * Chi phí LLM đã đo được. Mục 3.3 architecture.md nói rất nhiều về tối ưu chi phí
+ * nhưng trước đây không có chỗ nào hiện lên một con số thật — nên không ai biết
+ * model tiering hay prompt caching có tác dụng hay không.
+ */
+@Composable
+private fun SpendSection(
+    state: SettingsUiState,
+    onRefreshCredit: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Chi phí đã đo", style = MaterialTheme.typography.titleMedium)
+
+        val spend = state.spend
+        Text(
+            when {
+                spend.callCount == 0 -> "Chưa có lệnh gọi nào."
+                // null ≠ 0.0: server local và Anthropic không báo tiền, hiện
+                // "$0.00" cho chúng là nói dối chứ không phải làm tròn.
+                spend.totalCostUsd == null ->
+                    "${spend.callCount} lệnh gọi — nhà cung cấp không báo chi phí."
+                else -> "%s qua %d lệnh gọi (%s / lệnh)".format(
+                    spend.totalCostUsd.formatUsd(),
+                    spend.callCount,
+                    (spend.totalCostUsd / spend.callCount).formatUsd(),
+                )
+            },
+            style = MaterialTheme.typography.bodyMedium,
+        )
+
+        if (spend.callCount > 0) {
+            Text(
+                "%,d token vào · %,d token ra · %,d đọc lại từ cache".format(
+                    spend.totalInputTokens,
+                    spend.totalOutputTokens,
+                    spend.totalCachedInputTokens,
+                ),
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+
+        state.spendByModel.forEach { row ->
+            Text(
+                "· ${row.modelId} — ${row.callCount} lệnh, " +
+                    "${row.totalCostUsd?.formatUsd() ?: "—"}, ~${row.medianLatencyMs / 1000}s",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+
+        if (state.config.provider == LlmProvider.OPENROUTER) {
+            OutlinedButton(
+                onClick = onRefreshCredit,
+                enabled = state.creditBalance !is CreditBalance.Running,
+            ) { Text("Xem số dư OpenRouter") }
+
+            when (val balance = state.creditBalance) {
+                is CreditBalance.Idle -> Unit
+                is CreditBalance.Running -> Text("Đang hỏi…", style = MaterialTheme.typography.bodySmall)
+                is CreditBalance.Known -> Text(
+                    listOfNotNull(
+                        balance.remainingUsd?.let { "Còn ${it.formatUsd()}" },
+                        balance.usedUsd?.let { "đã tiêu ${it.formatUsd()}" },
+                    ).joinToString(", ").ifBlank { "Key không có trần riêng — dùng chung số dư tài khoản." },
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                is CreditBalance.Failure -> Text(
+                    balance.message,
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Bốn chữ số thập phân, không phải hai: một lần phân loại tốn khoảng $0.0002, làm
+ * tròn kiểu tiền tệ sẽ biến toàn bộ sổ thành $0.00 và vô dụng.
+ */
+private fun Double.formatUsd(): String = "$%.4f".format(this)

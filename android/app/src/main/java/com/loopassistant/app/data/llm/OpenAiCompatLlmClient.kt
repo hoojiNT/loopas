@@ -79,6 +79,8 @@ internal fun ChatCompletionResponse.toLlmResponse(fallbackModelId: String): LlmR
                 inputTokens = it.prompt_tokens,
                 outputTokens = it.completion_tokens,
                 reasoningTokens = it.completion_tokens_details?.reasoning_tokens,
+                cachedInputTokens = it.prompt_tokens_details?.cached_tokens,
+                costUsd = it.cost,
             )
         },
     )

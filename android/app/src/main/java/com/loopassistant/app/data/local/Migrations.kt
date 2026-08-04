@@ -62,3 +62,35 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
         )
     }
 }
+
+/**
+ * v3 → v4: sổ ghi từng lượt gọi LLM ([LlmCallEntity]).
+ *
+ * Lại chỉ thêm bảng, không đụng dữ liệu cũ. Không backfill được và cũng không
+ * nên: những lượt gọi trước v4 không lưu token lẫn giá ở đâu cả, bịa ra một con
+ * số ước lượng cho chúng sẽ làm hỏng đúng thứ bảng này sinh ra để phục vụ.
+ */
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS llm_calls (
+                id TEXT NOT NULL PRIMARY KEY,
+                createdAt INTEGER NOT NULL,
+                task TEXT NOT NULL,
+                provider TEXT NOT NULL,
+                modelId TEXT NOT NULL,
+                inputTokens INTEGER NOT NULL,
+                outputTokens INTEGER NOT NULL,
+                reasoningTokens INTEGER,
+                cachedInputTokens INTEGER,
+                costUsd REAL,
+                latencyMs INTEGER NOT NULL
+            )
+            """.trimIndent(),
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS index_llm_calls_createdAt ON llm_calls (createdAt)",
+        )
+    }
+}

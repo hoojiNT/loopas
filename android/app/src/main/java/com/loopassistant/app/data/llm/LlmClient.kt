@@ -74,6 +74,18 @@ data class TokenUsage(
      * nào của câu trả lời — biết con số này mới chỉnh được trần token cho đúng.
      */
     val reasoningTokens: Int? = null,
+    /**
+     * Token đọc lại từ cache của nhà cung cấp. Đây là thứ *chứng minh* kỷ luật
+     * prompt caching ở [com.loopassistant.app.data.llm.prompt] có tác dụng thật:
+     * system prompt giữ nguyên byte-for-byte thì con số này phải lớn dần lên. Từ
+     * trước tới giờ nguyên tắc đó chỉ được tuân theo bằng niềm tin, không đo được.
+     */
+    val cachedInputTokens: Int? = null,
+    /**
+     * Số tiền THẬT nhà cung cấp đã trừ, USD — không phải ước lượng từ bảng giá.
+     * Chỉ OpenRouter báo trường này; Anthropic và server local để null.
+     */
+    val costUsd: Double? = null,
 )
 
 sealed class LlmException(message: String, cause: Throwable? = null) : Exception(message, cause) {

@@ -94,9 +94,22 @@ data class ChatUsage(
     val prompt_tokens: Int = 0,
     val completion_tokens: Int = 0,
     val completion_tokens_details: CompletionTokensDetails? = null,
+    val prompt_tokens_details: PromptTokensDetails? = null,
+    /**
+     * Mở rộng riêng của OpenRouter: số USD thật đã bị trừ khỏi tài khoản cho
+     * chính lượt gọi này. Luôn có trong response, không cần tham số nào bật lên
+     * (tham số `usage: {include: true}` cũ đã bị bỏ). Nhà cung cấp khác không
+     * gửi trường này nên nó ở lại null.
+     */
+    val cost: Double? = null,
 )
 
 @Serializable
 data class CompletionTokensDetails(
     val reasoning_tokens: Int? = null,
+)
+
+@Serializable
+data class PromptTokensDetails(
+    val cached_tokens: Int? = null,
 )
