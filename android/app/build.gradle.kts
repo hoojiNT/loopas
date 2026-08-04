@@ -56,6 +56,20 @@ ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
 }
 
+/**
+ * Đưa key OpenRouter từ `local.properties` (đã gitignored) vào môi trường của
+ * test, để `ModelBakeOffTest` chạy được mà không phải `export` bằng tay mỗi
+ * shell mới. Biến môi trường sẵn có vẫn thắng — CI đặt secret theo kiểu đó.
+ *
+ * Không có key thì không đặt gì cả, và bake-off tự bỏ qua: `./gradlew build`
+ * phải luôn chạy được mà không tốn tiền.
+ */
+tasks.withType<Test>().configureEach {
+    (System.getenv("OPENROUTER_API_KEY") ?: localProperties.getProperty("OPENROUTER_API_KEY"))
+        ?.takeIf { it.isNotBlank() }
+        ?.let { environment("OPENROUTER_API_KEY", it) }
+}
+
 dependencies {
     implementation(libs.core.ktx)
     implementation(libs.lifecycle.runtime.ktx)
