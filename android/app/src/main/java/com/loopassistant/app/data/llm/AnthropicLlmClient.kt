@@ -42,7 +42,7 @@ class AnthropicLlmClient @Inject constructor(
             )
         }.fold(
             onSuccess = { it.toLlmResponse(fallbackModelId = model).validated(request.jsonSchema != null) },
-            onFailure = { Result.failure(LlmException.Transport(it.message ?: "Gọi LLM thất bại", it)) },
+            onFailure = { Result.failure(it.toLlmException()) },
         )
     }
 }
