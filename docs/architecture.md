@@ -213,7 +213,8 @@ loop-assistant/
 │
 ├── docs/
 │   ├── architecture.md               # chính tài liệu này
-│   └── loop-framework.md             # manifesto / triết lý loop
+│   ├── loop-framework.md             # manifesto / triết lý loop
+│   └── analytics.md                  # phân tích được gì từ dữ liệu loop
 │
 ├── .github/workflows/
 │   ├── android-ci.yml                # build + test APK mỗi PR
