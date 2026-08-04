@@ -72,7 +72,7 @@ fun SettingsScreen(
         ) {
             Text("Nhà cung cấp LLM", style = MaterialTheme.typography.titleMedium)
 
-            // FlowRow chứ không phải Row: bốn chip không vừa một dòng, dùng Row
+            // FlowRow chứ không phải Row: các chip không vừa một dòng, dùng Row
             // thì chip "Tuỳ chỉnh" bị đẩy ra ngoài màn hình và không bấm được.
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 LlmPreset.entries.forEach { preset ->
@@ -102,8 +102,15 @@ fun SettingsScreen(
                 onValueChange = { new -> viewModel.edit { it.copy(apiKey = new) } },
                 label = { Text("API key") },
                 supportingText = {
-                    if (config.provider == LlmProvider.OPENAI_COMPAT) {
+                    // Điều kiện đọc từ chính provider chứ không so với OPENAI_COMPAT:
+                    // OpenRouter cũng nói giao thức đó nhưng bắt buộc phải có key.
+                    if (!config.provider.requiresApiKey) {
                         Text("Để trống nếu server local không đòi xác thực")
+                    } else if (config.apiKey.isBlank()) {
+                        Text(
+                            "Bắt buộc — thiếu key thì mọi lần ghi nhận đều nằm lại ở hàng chờ",
+                            color = MaterialTheme.colorScheme.error,
+                        )
                     }
                 },
                 visualTransformation = PasswordVisualTransformation(),

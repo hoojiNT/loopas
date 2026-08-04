@@ -26,6 +26,9 @@ class LlmClientRouter @Inject constructor(
     suspend fun complete(request: LlmRequest, config: LlmConfig): Result<LlmResponse> =
         when (config.provider) {
             LlmProvider.ANTHROPIC -> anthropic.complete(request, config)
-            LlmProvider.OPENAI_COMPAT -> openAiCompat.complete(request, config)
+            // Cùng giao thức `chat/completions`; khác biệt của OpenRouter nằm ở
+            // header và body, client tự đọc `config.provider` để xử lý.
+            LlmProvider.OPENAI_COMPAT, LlmProvider.OPENROUTER ->
+                openAiCompat.complete(request, config)
         }
 }

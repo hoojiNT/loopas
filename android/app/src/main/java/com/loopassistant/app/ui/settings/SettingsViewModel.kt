@@ -17,6 +17,7 @@ import kotlin.system.measureTimeMillis
 
 enum class LlmPreset(val labelVi: String) {
     ANTHROPIC("Anthropic"),
+    OPEN_ROUTER("OpenRouter"),
     LM_STUDIO("LM Studio (máy local)"),
     WORKERS_AI("Cloudflare Workers AI"),
     CUSTOM("Tuỳ chỉnh"),
@@ -56,6 +57,7 @@ class SettingsViewModel @Inject constructor(
         val current = _uiState.value.config
         val config = when (preset) {
             LlmPreset.ANTHROPIC -> LlmConfig.anthropic(apiKey = current.apiKey)
+            LlmPreset.OPEN_ROUTER -> LlmConfig.openRouter(apiKey = current.apiKey)
             LlmPreset.LM_STUDIO -> LlmConfig.lmStudio(classifyModel = current.classifyModel)
             LlmPreset.WORKERS_AI -> LlmConfig.workersAi(accountId = "", apiToken = current.apiKey)
             LlmPreset.CUSTOM -> current
@@ -116,6 +118,7 @@ class SettingsViewModel @Inject constructor(
 
     private fun LlmConfig.detectPreset(): LlmPreset = when {
         provider == LlmProvider.ANTHROPIC -> LlmPreset.ANTHROPIC
+        provider == LlmProvider.OPENROUTER -> LlmPreset.OPEN_ROUTER
         baseUrl.contains("cloudflare.com") -> LlmPreset.WORKERS_AI
         baseUrl.contains("10.0.2.2") || baseUrl.contains("localhost") -> LlmPreset.LM_STUDIO
         else -> LlmPreset.CUSTOM

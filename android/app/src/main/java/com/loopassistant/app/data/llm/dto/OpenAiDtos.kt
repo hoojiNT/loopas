@@ -11,6 +11,24 @@ data class ChatCompletionRequest(
     val messages: List<ChatMessage>,
     val max_tokens: Int,
     val response_format: ResponseFormat? = null,
+    /** Chỉ OpenRouter hiểu trường này; để null thì nó biến mất khỏi JSON gửi đi. */
+    val provider: ProviderPreferences? = null,
+)
+
+/**
+ * Định tuyến của OpenRouter. Một model id ở đó có thể được phục vụ bởi nhiều nhà
+ * cung cấp khác nhau, và **structured output được hỗ trợ theo từng endpoint chứ
+ * không phải theo model**.
+ *
+ * Không có [require_parameters], OpenRouter được phép route sang một nhà cung cấp
+ * không hiểu `json_schema` rồi tự hạ xuống `json_object` — response vẫn là JSON
+ * hợp lệ nên không có lỗi HTTP nào, chỉ là các field không theo schema và
+ * `parseClassificationResponse` ném lỗi ở tận cuối đường mà không nói được vì sao.
+ */
+@OptIn(ExperimentalSerializationApi::class)
+@Serializable
+data class ProviderPreferences(
+    @EncodeDefault val require_parameters: Boolean = true,
 )
 
 @Serializable
