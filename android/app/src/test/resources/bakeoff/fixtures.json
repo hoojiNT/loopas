@@ -1,0 +1,242 @@
+[
+  {
+    "id": "maintenance-commute",
+    "transcript": "Sáng nay ăn sáng rồi đi làm, tắc đường 30 phút như mọi hôm.",
+    "note": "Sinh hoạt duy trì thuần tuý, không có chiều growth/decay nào đáng đánh giá.",
+    "expected": {
+      "isMaintenance": true,
+      "stateRetained": false,
+      "hasFeedbackSignal": false,
+      "adjustsBasedOnFeedback": false,
+      "interventionLevel": null
+    }
+  },
+  {
+    "id": "maintenance-sleep",
+    "transcript": "Tối qua ngủ đủ 8 tiếng, sáng dậy thấy tỉnh táo.",
+    "note": "Ngủ là duy trì. Cảm giác tỉnh táo không biến nó thành growth loop.",
+    "expected": {
+      "isMaintenance": true,
+      "stateRetained": false,
+      "hasFeedbackSignal": false,
+      "adjustsBasedOnFeedback": false,
+      "interventionLevel": null
+    }
+  },
+  {
+    "id": "maintenance-dishes",
+    "transcript": "Tối nay nấu cơm ăn, rửa bát xong rồi đi ngủ.",
+    "note": "Việc nhà lặp lại, chỉ cần không fail.",
+    "expected": {
+      "isMaintenance": true,
+      "stateRetained": false,
+      "hasFeedbackSignal": false,
+      "adjustsBasedOnFeedback": false,
+      "interventionLevel": null
+    }
+  },
+  {
+    "id": "maintenance-dentist",
+    "transcript": "Đi khám răng định kỳ, sáu tháng một lần như lịch.",
+    "note": "Bảo trì cơ thể theo lịch, không có gì tích luỹ qua mỗi vòng.",
+    "expected": {
+      "isMaintenance": true,
+      "stateRetained": false,
+      "hasFeedbackSignal": false,
+      "adjustsBasedOnFeedback": false,
+      "interventionLevel": null
+    }
+  },
+  {
+    "id": "growth-gym-progressive-load",
+    "transcript": "Tập gym buổi thứ ba tuần này. Mình ghi mức tạ mỗi buổi, thấy squat đã lên từ 60 lên 65kg nên hôm nay tăng thêm 2.5kg nữa.",
+    "note": "Đủ cả ba: sổ tạ giữ lại state, số kg là bằng chứng, và hành động đổi theo bằng chứng đó.",
+    "expected": {
+      "isMaintenance": false,
+      "stateRetained": true,
+      "hasFeedbackSignal": true,
+      "adjustsBasedOnFeedback": true,
+      "interventionLevel": null
+    }
+  },
+  {
+    "id": "growth-blog-analytics",
+    "transcript": "Viết blog bài thứ năm. Xem analytics thấy bài dạng hướng dẫn được đọc hết còn bài tản mạn bị bỏ giữa chừng, nên bài này mình viết theo dạng hướng dẫn.",
+    "note": "Analytics là feedback thật, không phải cảm giác.",
+    "expected": {
+      "isMaintenance": false,
+      "stateRetained": true,
+      "hasFeedbackSignal": true,
+      "adjustsBasedOnFeedback": true,
+      "interventionLevel": null
+    }
+  },
+  {
+    "id": "growth-anki-tune",
+    "transcript": "Học tiếng Nhật bằng Anki. Hôm nay tỉ lệ nhớ tụt xuống 70% nên mình giảm số thẻ mới còn 10 mỗi ngày.",
+    "note": "Tỉ lệ nhớ là số đo, và số thẻ được chỉnh theo nó.",
+    "expected": {
+      "isMaintenance": false,
+      "stateRetained": true,
+      "hasFeedbackSignal": true,
+      "adjustsBasedOnFeedback": true,
+      "interventionLevel": null
+    }
+  },
+  {
+    "id": "growth-exam-retarget",
+    "transcript": "Làm đề thử được 6 điểm, xem lại thấy sai chủ yếu ở phần hình học nên tuần này mình chuyển sang tập trung hình.",
+    "note": "Điểm số + phân tích lỗi + đổi trọng tâm ôn.",
+    "expected": {
+      "isMaintenance": false,
+      "stateRetained": true,
+      "hasFeedbackSignal": true,
+      "adjustsBasedOnFeedback": true,
+      "interventionLevel": null
+    }
+  },
+  {
+    "id": "growth-deploy-metrics",
+    "transcript": "Deploy tính năng mới xong, log lỗi giảm 40% so với tuần trước nên mình bỏ luôn cái retry thủ công đang chạy tạm.",
+    "note": "Metric thật dẫn tới một thay đổi thật trong hệ thống.",
+    "expected": {
+      "isMaintenance": false,
+      "stateRetained": true,
+      "hasFeedbackSignal": true,
+      "adjustsBasedOnFeedback": true,
+      "interventionLevel": null
+    }
+  },
+  {
+    "id": "growth-call-mom",
+    "transcript": "Gọi điện cho mẹ như mọi Chủ nhật. Lần này mẹ kể chuyện sức khoẻ nên tuần sau mình đặt lịch đưa mẹ đi khám.",
+    "note": "Quan hệ cũng là loop: có tích luỹ, có tín hiệu, và hành động đổi theo tín hiệu.",
+    "expected": {
+      "isMaintenance": false,
+      "stateRetained": true,
+      "hasFeedbackSignal": true,
+      "adjustsBasedOnFeedback": true,
+      "interventionLevel": null
+    }
+  },
+  {
+    "id": "decay-tutorial-watching",
+    "transcript": "Xem hết bốn tiếng video lập trình trên YouTube, thấy rất hay nhưng chưa gõ dòng code nào.",
+    "note": "Đây là bẫy trung tâm của framework: cảm giác bận rộn mà không có gì đọng lại. 'Thấy rất hay' là cảm giác chủ quan, không phải bằng chứng.",
+    "expected": {
+      "isMaintenance": false,
+      "stateRetained": false,
+      "hasFeedbackSignal": false,
+      "adjustsBasedOnFeedback": false,
+      "interventionLevel": "EXECUTION"
+    }
+  },
+  {
+    "id": "decay-streak-farming",
+    "transcript": "Mở app học tiếng Anh 15 phút mỗi ngày cho đủ streak, hỏi lại thì không nhớ hôm qua học gì.",
+    "note": "Streak là số đo của app chứ không phải bằng chứng học được gì.",
+    "expected": {
+      "isMaintenance": false,
+      "stateRetained": false,
+      "hasFeedbackSignal": false,
+      "adjustsBasedOnFeedback": false,
+      "interventionLevel": "EXECUTION"
+    }
+  },
+  {
+    "id": "decay-side-project-no-users",
+    "transcript": "Tháng thứ ba làm side project. Code vẫn chạy tốt nhưng chưa cho ai dùng thử nên không biết có ai cần không.",
+    "note": "Code tích luỹ thật, nhưng vòng lặp thiếu hẳn tín hiệu phản hồi — chỗ mắc kẹt là hình dạng của loop.",
+    "expected": {
+      "isMaintenance": false,
+      "stateRetained": true,
+      "hasFeedbackSignal": false,
+      "adjustsBasedOnFeedback": false,
+      "interventionLevel": "STRUCTURE"
+    }
+  },
+  {
+    "id": "decay-selfhelp-books",
+    "transcript": "Đọc xong cuốn self-help thứ bảy trong năm, đọc xong thấy tràn đầy động lực nhưng không áp dụng gì.",
+    "note": "Không có gì đọng lại giữa các cuốn, và động lực không phải feedback signal.",
+    "expected": {
+      "isMaintenance": false,
+      "stateRetained": false,
+      "hasFeedbackSignal": false,
+      "adjustsBasedOnFeedback": false,
+      "interventionLevel": "STRUCTURE"
+    }
+  },
+  {
+    "id": "decay-notes-never-reopened",
+    "transcript": "Ghi chú họp đầy đủ mỗi ngày vào Notion nhưng chưa bao giờ mở lại lần nào.",
+    "note": "Ghi chú không được đọc lại thì không có gì thật sự carry over.",
+    "expected": {
+      "isMaintenance": false,
+      "stateRetained": false,
+      "hasFeedbackSignal": false,
+      "adjustsBasedOnFeedback": false,
+      "interventionLevel": "STRUCTURE"
+    }
+  },
+  {
+    "id": "decay-guitar-stuck",
+    "transcript": "Tập guitar một tiếng, vẫn bấm sai đúng chỗ hợp âm F như tháng trước, mà không biết mình sai ở đâu.",
+    "note": "Có kỹ năng tích luỹ và có tín hiệu (biết mình sai), nhưng không điều chỉnh được vì thiếu chẩn đoán — mắc ở cấu trúc tập luyện.",
+    "expected": {
+      "isMaintenance": false,
+      "stateRetained": true,
+      "hasFeedbackSignal": true,
+      "adjustsBasedOnFeedback": false,
+      "interventionLevel": "STRUCTURE"
+    }
+  },
+  {
+    "id": "decay-course-ignoring-quiz",
+    "transcript": "Xem xong 12 video của khoá online, làm quiz cuối chương được 4/10 nhưng vẫn học tiếp chương sau.",
+    "note": "Có điểm quiz làm bằng chứng nhưng bỏ qua nó — biết phải làm gì mà không làm, tức mắc ở cấp thực thi.",
+    "expected": {
+      "isMaintenance": false,
+      "stateRetained": true,
+      "hasFeedbackSignal": true,
+      "adjustsBasedOnFeedback": false,
+      "interventionLevel": "EXECUTION"
+    }
+  },
+  {
+    "id": "decay-piano-sunk-cost",
+    "transcript": "Vẫn đi học lớp piano mỗi tuần nhưng thật ra không còn thích nữa, chỉ đi vì đã đóng tiền cả năm.",
+    "note": "Câu hỏi ở đây là loop này có nên tồn tại không — đúng định nghĩa EXISTENCE.",
+    "expected": {
+      "isMaintenance": false,
+      "stateRetained": true,
+      "hasFeedbackSignal": false,
+      "adjustsBasedOnFeedback": false,
+      "interventionLevel": "EXISTENCE"
+    }
+  },
+  {
+    "id": "decay-running-never-starts",
+    "transcript": "Ba tháng nay tuần nào cũng định dậy sớm chạy bộ, tuần nào cũng bỏ từ thứ Tư. Không rõ mình có thật sự muốn chạy không.",
+    "note": "Lặp lại nỗ lực ở cùng một cấp mà không tiến triển, và người viết đang tự hỏi về động cơ.",
+    "expected": {
+      "isMaintenance": false,
+      "stateRetained": false,
+      "hasFeedbackSignal": false,
+      "adjustsBasedOnFeedback": false,
+      "interventionLevel": "EXISTENCE"
+    }
+  },
+  {
+    "id": "decay-learning-gone-badly",
+    "transcript": "Ngồi học SQL hai tiếng nhưng toàn copy câu lệnh trên mạng dán vào cho chạy, không hiểu gì.",
+    "note": "Bẫy đã ghi thẳng trong system prompt: một loop học hành chạy tệ là DECAY chứ KHÔNG phải MAINTENANCE.",
+    "expected": {
+      "isMaintenance": false,
+      "stateRetained": false,
+      "hasFeedbackSignal": false,
+      "adjustsBasedOnFeedback": false,
+      "interventionLevel": "EXECUTION"
+    }
+  }
+]
