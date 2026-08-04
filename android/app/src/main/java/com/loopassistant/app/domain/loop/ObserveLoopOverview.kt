@@ -19,21 +19,27 @@ class ObserveLoopOverview @Inject constructor(
 ) {
     operator fun invoke(): Flow<LoopOverview> = combine(
         loopRepository.observeLoops(LoopStatus.ACTIVE),
+        loopRepository.observeLoops(LoopStatus.ARCHIVED),
         entryRepository.observeAllEntries(),
-    ) { loops, entries ->
+    ) { active, archived, entries ->
         val entriesByLoopId = entries.groupBy { it.loopId }
 
+        fun summarize(loop: Loop): LoopSummary {
+            val loopEntries = entriesByLoopId[loop.id].orEmpty()
+            return LoopSummary(
+                loop = loop,
+                health = LoopHealth.from(loopEntries),
+                lastEntryAt = loopEntries.maxOfOrNull { it.createdAt },
+            )
+        }
+
         LoopOverview(
-            loops = loops
-                .map { loop ->
-                    val loopEntries = entriesByLoopId[loop.id].orEmpty()
-                    LoopSummary(
-                        loop = loop,
-                        health = LoopHealth.from(loopEntries),
-                        lastEntryAt = loopEntries.maxOfOrNull { it.createdAt },
-                    )
-                }
-                .sortedWith(ATTENTION_FIRST),
+            loops = active.map(::summarize).sortedWith(ATTENTION_FIRST),
+            // Loop đã lưu trữ không cần sắp theo mức độ cần chú ý — đã dừng thì
+            // không còn gì để can thiệp. Mới dừng gần đây thì lên trước.
+            archivedLoops = archived
+                .map(::summarize)
+                .sortedByDescending { it.lastEntryAt ?: Instant.EPOCH },
             ungroupedEntries = entriesByLoopId[null].orEmpty().sortedByDescending { it.createdAt },
         )
     }

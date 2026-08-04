@@ -34,6 +34,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.loopassistant.app.domain.loop.LoopEntry
+import com.loopassistant.app.ui.entry.EntryTriageSheet
 import com.loopassistant.app.ui.entry.LoopEntryCard
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -46,6 +48,7 @@ fun LoopDetailScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     var showMenu by remember { mutableStateOf(false) }
     var showRenameDialog by remember { mutableStateOf(false) }
+    var triageEntry by remember { mutableStateOf<LoopEntry?>(null) }
 
     LaunchedEffect(uiState.error) {
         uiState.error?.let { snackbarHostState.showSnackbar(it) }
@@ -123,9 +126,15 @@ fun LoopDetailScreen(
                         modifier = Modifier.padding(top = 8.dp),
                     )
                 }
-                items(uiState.entries, key = { it.id }) { entry -> LoopEntryCard(entry) }
+                items(uiState.entries, key = { it.id }) { entry ->
+                    LoopEntryCard(entry, onClick = { triageEntry = entry })
+                }
             }
         }
+    }
+
+    triageEntry?.let { entry ->
+        EntryTriageSheet(entry = entry, onDismiss = { triageEntry = null })
     }
 
     if (showRenameDialog && loop != null) {

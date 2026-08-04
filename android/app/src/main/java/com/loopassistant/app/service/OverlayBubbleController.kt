@@ -1,5 +1,6 @@
 package com.loopassistant.app.service
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.graphics.PixelFormat
@@ -7,17 +8,22 @@ import android.provider.Settings
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.widget.ImageView
+import kotlin.math.abs
+import androidx.core.graphics.toColorInt
 import androidx.core.net.toUri
+import com.loopassistant.app.R
 
 /**
- * Minimal draggable overlay bubble. Tap opens QuickCaptureActivity. Phase 1: functional
- * but not polished (no custom icon/animation).
+ * Bong bóng nổi kéo thả được. Chạm vào mở [QuickCaptureActivity]. Giai đoạn 1:
+ * chạy được nhưng chưa trau chuốt (chưa có icon riêng, chưa có animation).
  */
 class OverlayBubbleController(private val context: Context) {
 
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private var bubbleView: View? = null
 
     fun hasOverlayPermission(): Boolean = Settings.canDrawOverlays(context)
@@ -30,12 +36,23 @@ class OverlayBubbleController(private val context: Context) {
         context.startActivity(intent)
     }
 
+    /**
+     * Lint đòi override `performClick` cho "custom view" — nhưng đây là
+     * `ImageView` chuẩn: nó đã có `performClick` thật, và listener chạm bên dưới
+     * gọi đúng vào đó, nên yêu cầu accessibility đằng sau cảnh báo này đã được
+     * đáp ứng.
+     */
+    @SuppressLint("ClickableViewAccessibility")
     fun show() {
         if (bubbleView != null || !hasOverlayPermission()) return
 
         val view = ImageView(context).apply {
             setImageResource(android.R.drawable.ic_btn_speak_now)
-            setBackgroundColor(android.graphics.Color.parseColor("#6650A4"))
+            setBackgroundColor("#6650A4".toColorInt())
+            // Bong bóng là cửa vào chính của app — không có nhãn thì trình đọc
+            // màn hình chỉ đọc được "hình ảnh", và nó nằm đè lên mọi ứng dụng khác.
+            contentDescription = context.getString(R.string.overlay_bubble_description)
+            setOnClickListener { openQuickCapture() }
         }
 
         val overlayType = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -68,19 +85,22 @@ class OverlayBubbleController(private val context: Context) {
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    params.x = initialX + (event.rawX - initialTouchX).toInt()
-                    params.y = initialY + (event.rawY - initialTouchY).toInt()
-                    moved = true
+                    val dx = event.rawX - initialTouchX
+                    val dy = event.rawY - initialTouchY
+                    // Chỉ tính là kéo khi vượt touch slop: ngón tay luôn rung
+                    // vài pixel, coi mọi rung đó là kéo thì cú chạm bị nuốt mất
+                    // và bong bóng gần như không bấm được.
+                    if (abs(dx) > touchSlop || abs(dy) > touchSlop) moved = true
+                    params.x = initialX + dx.toInt()
+                    params.y = initialY + dy.toInt()
                     windowManager.updateViewLayout(v, params)
                     true
                 }
+                // Đi qua performClick thay vì gọi thẳng startActivity: đó là
+                // đường mà trình đọc màn hình kích hoạt view, nên nếu bỏ qua nó
+                // thì bong bóng chỉ dùng được bằng ngón tay.
                 MotionEvent.ACTION_UP -> {
-                    if (!moved) {
-                        val intent = Intent(context, QuickCaptureActivity::class.java).apply {
-                            flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                        }
-                        context.startActivity(intent)
-                    }
+                    if (!moved) v.performClick()
                     true
                 }
                 else -> false
@@ -89,6 +109,13 @@ class OverlayBubbleController(private val context: Context) {
 
         windowManager.addView(view, params)
         bubbleView = view
+    }
+
+    private fun openQuickCapture() {
+        val intent = Intent(context, QuickCaptureActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+        }
+        context.startActivity(intent)
     }
 
     fun hide() {

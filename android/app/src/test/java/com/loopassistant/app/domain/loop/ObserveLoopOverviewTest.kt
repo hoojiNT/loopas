@@ -74,6 +74,23 @@ class ObserveLoopOverviewTest {
     }
 
     @Test
+    fun `archived loops come back separately, not mixed into the running ones`() {
+        // Lưu trữ là can thiệp cấp EXISTENCE — một quyết định phải xem lại được,
+        // và là đường duy nhất để mở lại một loop đóng nhầm.
+        val overview = overviewOf(
+            loops = listOf(loop("running"), loop("stopped", status = LoopStatus.ARCHIVED)),
+            entries = listOf(
+                entry("r", "running", 10, LoopType.GROWTH),
+                entry("s", "stopped", 20, LoopType.DECAY),
+            ),
+        )
+
+        assertEquals(listOf("running"), overview.loops.map { it.loop.id })
+        assertEquals(listOf("stopped"), overview.archivedLoops.map { it.loop.id })
+        assertEquals(1, overview.archivedLoops.single().health.decayCount)
+    }
+
+    @Test
     fun `ungrouped entries come back newest first`() {
         val overview = overviewOf(
             loops = emptyList(),
@@ -87,11 +104,11 @@ class ObserveLoopOverviewTest {
         ObserveLoopOverview(FakeLoopRepository(loops), FakeLoopEntryRepository(entries)).invoke().first()
     }
 
-    private fun loop(id: String) = Loop(
+    private fun loop(id: String, status: LoopStatus = LoopStatus.ACTIVE) = Loop(
         id = id,
         label = "Loop $id",
         createdAt = Instant.EPOCH,
-        status = LoopStatus.ACTIVE,
+        status = status,
     )
 
     private fun entry(
@@ -146,15 +163,10 @@ class ObserveLoopOverviewTest {
     }
 
     private class FakeLoopEntryRepository(private val entries: List<LoopEntry>) : LoopEntryRepository {
-        override fun observeRecentEntries(limit: Int): Flow<List<LoopEntry>> = flowOf(entries.take(limit))
-
         override fun observeAllEntries(): Flow<List<LoopEntry>> = flowOf(entries)
 
         override fun observeEntriesForLoop(loopId: String): Flow<List<LoopEntry>> =
             flowOf(entries.filter { it.loopId == loopId })
-
-        override suspend fun getEntriesForLoop(loopId: String): List<LoopEntry> =
-            entries.filter { it.loopId == loopId }
 
         override suspend fun getEntry(entryId: String): LoopEntry? = entries.firstOrNull { it.id == entryId }
 
@@ -168,5 +180,16 @@ class ObserveLoopOverviewTest {
             loopId: String?,
             classification: LoopClassification,
         ) = error("not used")
+
+        override suspend fun applyManualVerdict(entryId: String, verdict: ManualVerdict) =
+            error("not used")
+
+        override suspend fun assignToLoop(entryId: String, loopId: String?) = error("not used")
+
+        override suspend fun requestReclassification(entryId: String) = error("not used")
+
+        override suspend fun retryAllUnclassified(): Int = error("not used")
+
+        override suspend fun delete(entryId: String) = error("not used")
     }
 }

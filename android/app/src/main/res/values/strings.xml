@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Loop Assistant</string>
-    <string name="accessibility_service_description">Shows a small overlay bubble you can tap to quickly capture a loop entry by voice.</string>
+    <string name="overlay_bubble_description">Ghi nhận vòng lặp bằng giọng nói</string>
+    <string name="accessibility_service_description">Hiện một bong bóng nổi để chạm vào là ghi nhận vòng lặp bằng giọng nói ngay.</string>
 </resources>

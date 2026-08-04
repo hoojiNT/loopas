@@ -6,7 +6,6 @@ import androidx.hilt.work.HiltWorker
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
-import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
@@ -35,11 +34,20 @@ private const val TAG = "ClassifyWorker"
 class ClassifyScheduler @Inject constructor(
     private val workManager: WorkManager,
 ) {
-    fun schedule(entryId: String) {
+    /** Một entry chỉ cần phân loại một lần; enqueue trùng thì bỏ qua. */
+    fun schedule(entryId: String) = enqueue(entryId, ExistingWorkPolicy.KEEP)
+
+    /**
+     * Người dùng bấm "phân loại lại". REPLACE chứ không KEEP: lần thử trước có
+     * thể đang nằm chờ backoff hàng chục phút, mà người vừa bấm nút thì đang
+     * ngồi nhìn màn hình.
+     */
+    fun reschedule(entryId: String) = enqueue(entryId, ExistingWorkPolicy.REPLACE)
+
+    private fun enqueue(entryId: String, policy: ExistingWorkPolicy) {
         workManager.enqueueUniqueWork(
             uniqueWorkName(entryId),
-            // Một entry chỉ cần phân loại một lần; enqueue trùng thì bỏ qua.
-            ExistingWorkPolicy.KEEP,
+            policy,
             OneTimeWorkRequestBuilder<ClassifyWorker>()
                 .setInputData(workDataOf(KEY_ENTRY_ID to entryId))
                 .setConstraints(
@@ -95,8 +103,13 @@ class ClassifyWorker @AssistedInject constructor(
             onFailure = { error ->
                 Log.w(TAG, "Phân loại $entryId thất bại", error)
                 // Cấu hình sai hay bị từ chối thì thử lại bao nhiêu lần cũng vậy;
-                // chỉ lỗi tạm thời (mạng, server bận) mới đáng retry.
-                if (error is LlmException.Refused || error is LlmException.Truncated) {
+                // chỉ lỗi tạm thời (mạng, server bận) mới đáng retry. Entry nằm
+                // lại ở hàng chờ chưa phân loại, sửa tay hoặc gọi lại được từ
+                // EntryTriageSheet sau khi người dùng chỉnh Cài đặt.
+                if (error is LlmException.Refused ||
+                    error is LlmException.Truncated ||
+                    error is LlmException.NotConfigured
+                ) {
                     Result.failure()
                 } else {
                     Result.retry()
@@ -121,5 +134,3 @@ class ClassifyWorker @AssistedInject constructor(
             ?.let { loopRepository.findOrCreateByLabel(it) }
     }
 }
-
-internal fun classifyInputData(entryId: String): Data = workDataOf(KEY_ENTRY_ID to entryId)

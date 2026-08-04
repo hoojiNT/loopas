@@ -14,7 +14,9 @@ class SpeechRecognitionManager(private val context: Context) {
 
     suspend fun listen(): String = suspendCancellableCoroutine { continuation ->
         if (!SpeechRecognizer.isRecognitionAvailable(context)) {
-            continuation.resumeWithException(IllegalStateException("Speech recognition not available on this device."))
+            continuation.resumeWithException(
+                IllegalStateException("Máy này không có nhận dạng giọng nói — dùng nút + để nhập tay."),
+            )
             return@suspendCancellableCoroutine
         }
 
@@ -34,7 +36,9 @@ class SpeechRecognitionManager(private val context: Context) {
             override fun onError(error: Int) {
                 recognizer.destroy()
                 if (continuation.isActive) {
-                    continuation.resumeWithException(IllegalStateException("Speech recognition error: $error"))
+                    continuation.resumeWithException(
+                        IllegalStateException("Lỗi nhận dạng giọng nói (mã $error)"),
+                    )
                 }
             }
 

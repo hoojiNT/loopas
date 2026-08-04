@@ -37,7 +37,11 @@ class QuickCaptureActivity : ComponentActivity() {
     private val requestAudioPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
-        if (granted) startListening() else viewModel.onRecognitionFailed("Microphone permission denied.")
+        if (granted) {
+            startListening()
+        } else {
+            viewModel.onRecognitionFailed("Chưa có quyền micro — bật trong Cài đặt để ghi nhận bằng giọng nói.")
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -65,7 +69,7 @@ class QuickCaptureActivity : ComponentActivity() {
         lifecycleScope.launch {
             runCatching { speechRecognitionManager.listen() }
                 .onSuccess { transcript -> viewModel.submit(transcript) }
-                .onFailure { viewModel.onRecognitionFailed(it.message ?: "Recognition failed.") }
+                .onFailure { viewModel.onRecognitionFailed(it.message ?: "Không nhận được giọng nói.") }
         }
     }
 }

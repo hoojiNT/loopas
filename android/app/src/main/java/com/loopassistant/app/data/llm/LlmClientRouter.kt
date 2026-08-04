@@ -18,11 +18,7 @@ class LlmClientRouter @Inject constructor(
 
     override suspend fun complete(request: LlmRequest): Result<LlmResponse> {
         val config = settings.current()
-        if (!config.isConfigured) {
-            return Result.failure(
-                LlmException.Transport("Chưa cấu hình nhà cung cấp LLM — mở Cài đặt để thiết lập."),
-            )
-        }
+        if (!config.isConfigured) return Result.failure(LlmException.NotConfigured())
         return complete(request, config)
     }
 

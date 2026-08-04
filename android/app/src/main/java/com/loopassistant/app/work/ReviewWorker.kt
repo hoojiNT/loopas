@@ -139,7 +139,10 @@ class ReviewWorker @AssistedInject constructor(
                 Log.w(TAG, "Tổng kết $cadence thất bại", error)
                 // Cùng nguyên tắc với ClassifyWorker: cấu hình sai hay bị từ chối
                 // thì thử lại bao nhiêu lần cũng vậy.
-                if (error is LlmException.Refused || error is LlmException.Truncated) {
+                if (error is LlmException.Refused ||
+                    error is LlmException.Truncated ||
+                    error is LlmException.NotConfigured
+                ) {
                     Result.failure()
                 } else {
                     Result.retry()

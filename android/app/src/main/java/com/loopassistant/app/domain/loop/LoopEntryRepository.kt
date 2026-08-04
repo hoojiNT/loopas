@@ -4,8 +4,6 @@ import kotlinx.coroutines.flow.Flow
 import java.time.Instant
 
 interface LoopEntryRepository {
-    fun observeRecentEntries(limit: Int = 50): Flow<List<LoopEntry>>
-
     /**
      * Toàn bộ entry, không giới hạn — nguồn để [ObserveLoopOverview] dựng
      * [LoopHealth] cho mọi loop trong một lần đọc thay vì truy vấn lặp theo loop.
@@ -13,9 +11,6 @@ interface LoopEntryRepository {
     fun observeAllEntries(): Flow<List<LoopEntry>>
 
     fun observeEntriesForLoop(loopId: String): Flow<List<LoopEntry>>
-
-    /** Nguồn dữ liệu để dựng [LoopHealth] của một loop */
-    suspend fun getEntriesForLoop(loopId: String): List<LoopEntry>
 
     suspend fun getEntry(entryId: String): LoopEntry?
 
@@ -39,4 +34,38 @@ interface LoopEntryRepository {
         loopId: String?,
         classification: LoopClassification,
     )
+
+    /**
+     * Ghi một phán quyết sửa tay ([ManualVerdict]) và giữ nguyên `loopId` hiện
+     * tại — gom cụm là một quyết định riêng ([assignToLoop]), không phải hệ quả
+     * của việc gắn nhãn. Đọc lại loopId trong repository thay vì nhận từ UI để
+     * một màn hình mở lâu không ghi đè bằng dữ liệu đã cũ.
+     */
+    suspend fun applyManualVerdict(entryId: String, verdict: ManualVerdict)
+
+    /** Gắn entry vào một loop, hoặc trả về hàng chờ chưa gom nhóm khi `loopId = null` */
+    suspend fun assignToLoop(entryId: String, loopId: String?)
+
+    /**
+     * Xoá phán quyết cũ rồi xếp lại hàng chờ phân loại.
+     *
+     * Cần xoá trước vì `ClassifyWorker` cố tình bỏ qua entry đã có phán quyết
+     * (để một worker cũ còn nằm chờ không ghi đè phán quyết người dùng). Ở đây
+     * chính người dùng yêu cầu chạy lại, nên xoá là cách nói "lần này thì được"
+     * mà không phải nới lỏng lưới an toàn kia.
+     */
+    suspend fun requestReclassification(entryId: String)
+
+    /**
+     * Xếp lại hàng chờ cho **mọi** entry chưa phân loại, trả về số entry đã xếp.
+     *
+     * Đây là đường thoát khi nguyên nhân là chung chứ không phải riêng từng
+     * entry — điển hình là chưa cấu hình nhà cung cấp lúc chạy lần đầu: mọi ghi
+     * nhận từ trước đó đều nằm lại, và bắt người dùng chạm từng cái là hình phạt
+     * cho một lỗi cấu hình mà họ vừa sửa xong.
+     */
+    suspend fun retryAllUnclassified(): Int
+
+    /** Xoá hẳn một ghi nhận — lối thoát cho transcript rác do nhận nhầm giọng nói */
+    suspend fun delete(entryId: String)
 }

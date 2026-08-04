@@ -77,6 +77,8 @@ Ba quyết định đáng ghi lại:
 
 **Phân loại chạy nền (WorkManager).** Ghi nhận lưu ngay với `classification = null` rồi enqueue `ClassifyWorker`; kết quả về bằng notification. Cần thiết vì độ trễ nhà cung cấp không kiểm soát được (đo thực tế: một reasoning model 27B chạy local mất 4 phút 44 giây cho một lần phân loại) và vì mất mạng là chuyện bình thường — trước đây lỗi mạng khiến entry mắc kẹt vĩnh viễn ở trạng thái chưa phân loại.
 
+**Cái giá của việc chạy nền: thất bại cũng im lặng.** Hai lưới chắn cho việc đó. Thứ nhất, `LlmException.NotConfigured` tách khỏi `Transport` và được cả hai worker coi là lỗi vĩnh viễn — chưa nhập key thì thử lại bao nhiêu lần cũng vậy, chỉ tốn pin. Thứ hai, màn hình chính hiện băng cảnh báo khi `LlmConfig.isConfigured == false`: đây đúng là trạng thái của lần chạy đầu tiên, và nếu không nói ra thì người dùng chỉ thấy ghi nhận của mình biến mất vào hư không. Sửa Cài đặt xong, nút "Phân loại lại tất cả" kéo lại toàn bộ hàng chờ thay vì bắt chạm từng entry.
+
 **Review theo nhịp cũng chạy bằng WorkManager.** `ReviewWorker` gộp toàn bộ
 entry trong cửa sổ của một cadence thành đúng **một** lệnh gọi SUMMARIZE — hiện
 thực trực tiếp của mục 3.3.3 dưới đây. Lịch định kỳ đặt lại ở mỗi lần khởi động

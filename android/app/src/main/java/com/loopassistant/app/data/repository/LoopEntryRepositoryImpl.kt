@@ -7,6 +7,7 @@ import com.loopassistant.app.domain.loop.InputPreFilter
 import com.loopassistant.app.domain.loop.LoopClassification
 import com.loopassistant.app.domain.loop.LoopEntry
 import com.loopassistant.app.domain.loop.LoopEntryRepository
+import com.loopassistant.app.domain.loop.ManualVerdict
 import com.loopassistant.app.work.ClassifyScheduler
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -21,17 +22,11 @@ class LoopEntryRepositoryImpl @Inject constructor(
 
     private val inputPreFilter = InputPreFilter()
 
-    override fun observeRecentEntries(limit: Int): Flow<List<LoopEntry>> =
-        dao.getRecent(limit).map { entities -> entities.map { it.toDomain() } }
-
     override fun observeAllEntries(): Flow<List<LoopEntry>> =
         dao.getAll().map { entities -> entities.map { it.toDomain() } }
 
     override fun observeEntriesForLoop(loopId: String): Flow<List<LoopEntry>> =
         dao.observeByLoopId(loopId).map { entities -> entities.map { it.toDomain() } }
-
-    override suspend fun getEntriesForLoop(loopId: String): List<LoopEntry> =
-        dao.getByLoopId(loopId).map { it.toDomain() }
 
     override suspend fun getEntry(entryId: String): LoopEntry? = dao.getById(entryId)?.toDomain()
 
@@ -64,6 +59,32 @@ class LoopEntryRepositoryImpl @Inject constructor(
         }
 
         return Result.success(entry)
+    }
+
+    override suspend fun applyManualVerdict(entryId: String, verdict: ManualVerdict) {
+        val current = dao.getById(entryId) ?: return
+        applyClassification(entryId, current.loopId, verdict.toClassification())
+    }
+
+    override suspend fun assignToLoop(entryId: String, loopId: String?) {
+        dao.updateLoopId(entryId, loopId)
+    }
+
+    override suspend fun requestReclassification(entryId: String) {
+        dao.clearClassification(entryId)
+        classifyScheduler.reschedule(entryId)
+    }
+
+    override suspend fun retryAllUnclassified(): Int {
+        val ids = dao.getUnclassifiedIds()
+        // Không cần xoá phán quyết trước như [requestReclassification]: theo định
+        // nghĩa những entry này chưa có phán quyết nào để mất.
+        ids.forEach { classifyScheduler.reschedule(it) }
+        return ids.size
+    }
+
+    override suspend fun delete(entryId: String) {
+        dao.deleteById(entryId)
     }
 
     override suspend fun applyClassification(

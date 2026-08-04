@@ -31,6 +31,13 @@ data class LoopSummary(
 data class LoopOverview(
     val loops: List<LoopSummary>,
     /**
+     * Loop đã dừng hẳn. Vẫn phải hiện ra được: lưu trữ là một can thiệp cấp
+     * [InterventionLevel.EXISTENCE], tức một quyết định — giấu nó đi thì người
+     * dùng không xem lại được mình đã quyết dừng những gì, và cũng không còn
+     * đường nào mở lại một loop đóng nhầm.
+     */
+    val archivedLoops: List<LoopSummary>,
+    /**
      * Entry có `loopId == null` — hoặc chưa phân loại (bị [InputPreFilter] lọc,
      * lỗi mạng), hoặc sinh ra trước khi khái niệm [Loop] tồn tại. Không được
      * giấu đi: đây đúng là hàng chờ review thủ công.
