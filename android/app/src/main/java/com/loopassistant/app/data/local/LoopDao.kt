@@ -21,6 +21,9 @@ interface LoopDao {
     @Query("SELECT * FROM loops WHERE id = :loopId")
     suspend fun getById(loopId: String): LoopEntity?
 
+    @Query("SELECT * FROM loops WHERE id = :loopId")
+    fun observeById(loopId: String): Flow<LoopEntity?>
+
     @Query("SELECT * FROM loops WHERE normalizedLabel = :normalizedLabel")
     suspend fun getByNormalizedLabel(normalizedLabel: String): LoopEntity?
 

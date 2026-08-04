@@ -76,6 +76,14 @@ nhiều vòng" mà vẫn giữ chi phí ở mức mục 3.3 architecture.md yêu
 | `dominantInterventionLevel` | Cấp can thiệp hay gặp nhất; khi hòa thì nghiêng về cấp **cao hơn**, vì mắc kẹt ở cấp thấp là thất bại điển hình |
 | `trend` | So nửa cũ với nửa mới của chuỗi entry: IMPROVING / STABLE / WORSENING / INSUFFICIENT_DATA |
 
+**Đường đi ra UI:** `ObserveLoopOverview` (domain, Kotlin thuần) ghép danh sách
+`Loop` đang ACTIVE với toàn bộ `LoopEntry` để dựng `LoopSummary` — không tốn
+thêm lệnh gọi LLM nào. Màn hình chính liệt kê **loop**, không phải entry, và
+sắp loop `needsAttention` (`stuckAtExecution` hoặc `trend == WORSENING`) lên
+đầu: sắp thuần theo thời gian sẽ chôn đúng những loop đang có vấn đề, vì mắc
+kẹt thường đi kèm bỏ bê. Entry chưa thuộc loop nào (`loopId == null`) nằm ở mục
+"Chưa gom nhóm" — hàng chờ review thủ công, không được giấu đi.
+
 ## Ba cấp độ can thiệp (`InterventionLevel`)
 
 Áp dụng khi một loop không ổn (GROWTH hoặc DECAY — MAINTENANCE không cần
@@ -103,6 +111,19 @@ Cadence càng dài thì càng nên gộp nhiều entry thành 1 lệnh gọi LLM
 (mục 3.3 "Batch theo thời gian" trong [architecture.md](architecture.md))
 thay vì phân tích real-time từng entry — đây là lý do `LoopClassifierRepository`
 có riêng `summarize(entries, cadence)` tách khỏi `classify(transcript)`.
+
+`ReviewWorker` hiện thực nhịp này: WorkManager chạy định kỳ đúng những cadence
+có `shouldBatchLlmCall`, kết quả lưu thành `LoopReview` (bảng `loop_reviews`,
+schema chung ở `shared/schema/loop-review.json`). Ba điểm đáng nhớ:
+
+- **Cửa sổ trượt, không canh mốc lịch.** `ReviewCadence.windowStart(now)` đếm
+  lùi từ lúc chạy. Review có thể trễ vài ngày vì máy tắt hoặc mất mạng, mà một
+  bản tổng kết bỏ sót ba ngày gần nhất thì vô dụng đúng lúc cần nhất.
+- **Cửa sổ rỗng thì không gọi LLM và không lưu gì.** Lần chạy theo lịch kết
+  thúc im lặng; riêng khi người dùng bấm "tổng kết ngay", ViewModel kiểm tra
+  trước để trả lời ngay thay vì để họ chờ một worker không làm gì.
+- **`generatedByModel` đọc từ response**, cùng lý do với
+  `classifiedByModel` — cột này phục vụ theo dõi chi phí nên phải trung thực.
 
 ## Lọc input trước khi gọi LLM (`InputPreFilter`)
 

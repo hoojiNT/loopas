@@ -76,6 +76,36 @@ class MigrationTest {
     }
 
     @Test
+    fun migrate2To3_addsReviewTableWithoutTouchingEntries() {
+        helper.createDatabase(TEST_DB, 2).use { db ->
+            db.execSQL(
+                """
+                INSERT INTO loop_entries
+                    (id, createdAt, rawTranscript, loopId, loopType, interventionLevel,
+                     stateRetained, hasFeedbackSignal, adjustsBasedOnFeedback,
+                     summary, classifiedByModel, source)
+                VALUES
+                    ('entry-1', 1000, 'Đọc sách', NULL, 'GROWTH', NULL,
+                     1, 1, 1, 'Có ghi chú lại', 'claude-haiku-4-5', 'LLM')
+                """.trimIndent(),
+            )
+        }
+
+        val db = helper.runMigrationsAndValidate(TEST_DB, 3, true, MIGRATION_2_3)
+
+        db.query("SELECT COUNT(*) FROM loop_entries").use {
+            assertTrue(it.moveToFirst())
+            assertEquals(1, it.getInt(0))
+        }
+
+        // Bảng mới phải tồn tại và rỗng — trước v3 chưa từng có lần review nào chạy.
+        db.query("SELECT COUNT(*) FROM loop_reviews").use {
+            assertTrue(it.moveToFirst())
+            assertEquals(0, it.getInt(0))
+        }
+    }
+
+    @Test
     fun migrate1To2_enforcesUniqueNormalizedLabel() {
         helper.createDatabase(TEST_DB, 1).close()
         val db = helper.runMigrationsAndValidate(TEST_DB, 2, true, MIGRATION_1_2)

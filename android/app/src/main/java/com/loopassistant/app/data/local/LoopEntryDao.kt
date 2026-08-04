@@ -36,6 +36,13 @@ interface LoopEntryDao {
     @Query("SELECT * FROM loop_entries WHERE id = :entryId")
     suspend fun getById(entryId: String): LoopEntryEntity?
 
+    /** Nguồn dữ liệu cho một lần review theo [com.loopassistant.app.domain.loop.ReviewCadence] */
+    @Query(
+        "SELECT * FROM loop_entries WHERE createdAt >= :fromMillis AND createdAt < :toMillis " +
+            "ORDER BY createdAt ASC",
+    )
+    suspend fun getCreatedBetween(fromMillis: Long, toMillis: Long): List<LoopEntryEntity>
+
     @Query(
         """
         UPDATE loop_entries SET

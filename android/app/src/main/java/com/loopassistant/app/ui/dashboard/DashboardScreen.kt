@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -32,13 +33,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
-import com.loopassistant.app.domain.loop.LoopEntry
+import com.loopassistant.app.domain.loop.LoopSummary
+import com.loopassistant.app.ui.common.formatShort
+import com.loopassistant.app.ui.entry.LoopEntryCard
 import com.loopassistant.app.ui.entry.ManualEntryDialog
+import com.loopassistant.app.ui.loop.StuckAtExecutionWarning
+import com.loopassistant.app.ui.loop.healthHeadline
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DashboardScreen(
     onOpenSettings: () -> Unit,
+    onOpenReviews: () -> Unit,
+    onOpenLoop: (String) -> Unit,
     viewModel: DashboardViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -54,6 +61,9 @@ fun DashboardScreen(
             TopAppBar(
                 title = { Text("Loop Assistant") },
                 actions = {
+                    IconButton(onClick = onOpenReviews) {
+                        Icon(Icons.Filled.DateRange, contentDescription = "Nhịp review")
+                    }
                     IconButton(onClick = onOpenSettings) {
                         Icon(Icons.Filled.Settings, contentDescription = "Settings")
                     }
@@ -67,7 +77,7 @@ fun DashboardScreen(
             }
         },
     ) { padding ->
-        LoopEntryList(entries = uiState.entries, padding = padding)
+        DashboardContent(uiState = uiState, padding = padding, onOpenLoop = onOpenLoop)
     }
 
     if (showManualEntryDialog) {
@@ -82,32 +92,65 @@ fun DashboardScreen(
 }
 
 @Composable
-private fun LoopEntryList(entries: List<LoopEntry>, padding: PaddingValues) {
+private fun DashboardContent(
+    uiState: DashboardUiState,
+    padding: PaddingValues,
+    onOpenLoop: (String) -> Unit,
+) {
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(padding),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        items(entries, key = { it.id }) { entry -> LoopEntryCard(entry) }
+        if (!uiState.isLoading && uiState.isEmpty) {
+            item {
+                Text(
+                    "Chưa có ghi nhận nào. Vuốt gesture rồi nói, hoặc bấm + để nhập tay.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+        }
+
+        if (uiState.loops.isNotEmpty()) {
+            item { SectionHeader("Vòng lặp đang chạy") }
+            items(uiState.loops, key = { it.loop.id }) { summary ->
+                LoopSummaryCard(summary = summary, onClick = { onOpenLoop(summary.loop.id) })
+            }
+        }
+
+        if (uiState.ungroupedEntries.isNotEmpty()) {
+            item { SectionHeader("Chưa gom nhóm") }
+            items(uiState.ungroupedEntries, key = { it.id }) { entry -> LoopEntryCard(entry) }
+        }
     }
 }
 
 @Composable
-private fun LoopEntryCard(entry: LoopEntry) {
-    val classification = entry.classification
-    Card(modifier = Modifier.fillMaxWidth()) {
+private fun SectionHeader(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.titleMedium,
+        modifier = Modifier.padding(top = 8.dp),
+    )
+}
+
+@Composable
+private fun LoopSummaryCard(summary: LoopSummary, onClick: () -> Unit) {
+    Card(modifier = Modifier.fillMaxWidth(), onClick = onClick) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Text(entry.rawTranscript, style = MaterialTheme.typography.bodyLarge)
-            Text(
-                if (classification != null) {
-                    "${classification.loopType.displayNameVi}" +
-                        (classification.interventionLevel?.let { " · ${it.displayNameVi}" } ?: "")
-                } else {
-                    "Chưa phân loại"
-                },
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            classification?.summary?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+            Text(summary.loop.label, style = MaterialTheme.typography.titleMedium)
+            Text(healthHeadline(summary.health), style = MaterialTheme.typography.bodyMedium)
+
+            summary.lastEntryAt?.let {
+                Text(
+                    "Gần nhất: ${it.formatShort()}",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+
+            if (summary.health.stuckAtExecution) {
+                StuckAtExecutionWarning(summary.health, Modifier.padding(top = 8.dp))
+            }
         }
     }
 }

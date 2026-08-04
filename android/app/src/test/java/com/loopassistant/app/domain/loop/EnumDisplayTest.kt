@@ -3,6 +3,8 @@ package com.loopassistant.app.domain.loop
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.Duration
+import java.time.Instant
 
 class LoopTypeTest {
 
@@ -58,5 +60,36 @@ class ReviewCadenceTest {
         ReviewCadence.values().forEach { cadence ->
             assertTrue(cadence.promptVi.isNotBlank())
         }
+    }
+
+    @Test
+    fun `window start counts back from the moment of the run, not a calendar boundary`() {
+        // Review chạy trễ vài ngày (máy tắt, mất mạng) vẫn phải bao trọn cửa sổ
+        // của mình — bản tổng kết bỏ sót mấy ngày gần nhất là vô dụng.
+        val now = Instant.parse("2026-08-04T09:30:00Z")
+
+        assertEquals(Instant.parse("2026-07-28T09:30:00Z"), ReviewCadence.WEEKLY.windowStart(now))
+        assertEquals(Instant.parse("2026-05-06T09:30:00Z"), ReviewCadence.QUARTERLY.windowStart(now))
+    }
+
+    @Test
+    fun `every window is a whole number of days so it maps onto a WorkManager interval`() {
+        ReviewCadence.values().forEach { cadence ->
+            assertEquals(
+                "Cửa sổ của $cadence phải tròn ngày",
+                Duration.ofDays(cadence.window.toDays()),
+                cadence.window,
+            )
+        }
+    }
+}
+
+class LoopTrendTest {
+
+    @Test
+    fun `each trend has a distinct non-blank display name`() {
+        val names = LoopTrend.values().map { it.displayNameVi }
+        names.forEach { assertTrue(it.isNotBlank()) }
+        assertEquals(names.size, names.toSet().size)
     }
 }

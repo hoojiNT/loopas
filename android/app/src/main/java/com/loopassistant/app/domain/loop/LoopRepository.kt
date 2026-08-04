@@ -5,6 +5,9 @@ import kotlinx.coroutines.flow.Flow
 interface LoopRepository {
     fun observeLoops(status: LoopStatus = LoopStatus.ACTIVE): Flow<List<Loop>>
 
+    /** Null sau khi loop bị xoá — màn hình chi tiết dựa vào đó để thoát ra */
+    fun observeById(loopId: String): Flow<Loop?>
+
     suspend fun getActiveLoops(): List<Loop>
 
     suspend fun getById(loopId: String): Loop?

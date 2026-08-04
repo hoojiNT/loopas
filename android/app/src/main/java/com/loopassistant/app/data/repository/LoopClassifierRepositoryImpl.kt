@@ -9,6 +9,7 @@ import com.loopassistant.app.domain.loop.Loop
 import com.loopassistant.app.domain.loop.LoopClassifierRepository
 import com.loopassistant.app.domain.loop.LoopEntry
 import com.loopassistant.app.domain.loop.ReviewCadence
+import com.loopassistant.app.domain.loop.ReviewOutcome
 import kotlinx.serialization.json.Json
 import javax.inject.Inject
 
@@ -32,6 +33,7 @@ class LoopClassifierRepositoryImpl @Inject constructor(
     override suspend fun summarize(
         entries: List<LoopEntry>,
         cadence: ReviewCadence,
-    ): Result<String> =
-        llm.complete(buildSummarizeRequest(entries, cadence)).map { it.text }
+    ): Result<ReviewOutcome> =
+        llm.complete(buildSummarizeRequest(entries, cadence))
+            .map { response -> ReviewOutcome(summary = response.text, modelId = response.modelId) }
 }

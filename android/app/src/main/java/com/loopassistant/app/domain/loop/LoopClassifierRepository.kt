@@ -29,5 +29,5 @@ interface LoopClassifierRepository {
     suspend fun summarize(
         entries: List<LoopEntry>,
         cadence: ReviewCadence,
-    ): Result<String>
+    ): Result<ReviewOutcome>
 }

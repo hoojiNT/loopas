@@ -3,6 +3,7 @@ package com.loopassistant.app.ui.dashboard
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.loopassistant.app.domain.loop.LoopEntryRepository
+import com.loopassistant.app.domain.loop.ObserveLoopOverview
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -13,6 +14,7 @@ import javax.inject.Inject
 @HiltViewModel
 class DashboardViewModel @Inject constructor(
     private val loopEntryRepository: LoopEntryRepository,
+    observeLoopOverview: ObserveLoopOverview,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(DashboardUiState())
@@ -20,9 +22,15 @@ class DashboardViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            loopEntryRepository.observeRecentEntries()
+            observeLoopOverview()
                 .catch { e -> _uiState.value = _uiState.value.copy(isLoading = false, error = e.message) }
-                .collect { entries -> _uiState.value = DashboardUiState(entries = entries, isLoading = false) }
+                .collect { overview ->
+                    _uiState.value = DashboardUiState(
+                        loops = overview.loops,
+                        ungroupedEntries = overview.ungroupedEntries,
+                        isLoading = false,
+                    )
+                }
         }
     }
 

@@ -24,6 +24,9 @@ class LoopEntryRepositoryImpl @Inject constructor(
     override fun observeRecentEntries(limit: Int): Flow<List<LoopEntry>> =
         dao.getRecent(limit).map { entities -> entities.map { it.toDomain() } }
 
+    override fun observeAllEntries(): Flow<List<LoopEntry>> =
+        dao.getAll().map { entities -> entities.map { it.toDomain() } }
+
     override fun observeEntriesForLoop(loopId: String): Flow<List<LoopEntry>> =
         dao.observeByLoopId(loopId).map { entities -> entities.map { it.toDomain() } }
 
@@ -31,6 +34,9 @@ class LoopEntryRepositoryImpl @Inject constructor(
         dao.getByLoopId(loopId).map { it.toDomain() }
 
     override suspend fun getEntry(entryId: String): LoopEntry? = dao.getById(entryId)?.toDomain()
+
+    override suspend fun getEntriesBetween(from: Instant, to: Instant): List<LoopEntry> =
+        dao.getCreatedBetween(from.toEpochMilli(), to.toEpochMilli()).map { it.toDomain() }
 
     /**
      * Lưu trước, phân loại sau. Ghi nhận là thao tác local-first: nó phải thành

@@ -1,17 +1,13 @@
 package com.loopassistant.app.work
 
-import android.Manifest
 import android.annotation.SuppressLint
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import androidx.core.content.ContextCompat
 import com.loopassistant.app.R
 import com.loopassistant.app.domain.loop.LoopClassification
 import com.loopassistant.app.domain.loop.LoopType
@@ -74,12 +70,7 @@ class ClassificationNotifier @Inject constructor(
         NotificationManagerCompat.from(context).notify(entryId.hashCode(), notification)
     }
 
-    private fun canNotify(): Boolean =
-        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.POST_NOTIFICATIONS,
-            ) == PackageManager.PERMISSION_GRANTED
+    private fun canNotify(): Boolean = context.canPostNotifications()
 
     private fun ensureChannel() {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
