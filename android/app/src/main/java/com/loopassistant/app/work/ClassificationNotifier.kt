@@ -1,6 +1,7 @@
 package com.loopassistant.app.work
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -30,6 +31,7 @@ private const val CHANNEL_ID = "classification"
 class ClassificationNotifier @Inject constructor(
     @ApplicationContext private val context: Context,
 ) {
+    @SuppressLint("MissingPermission")
     fun notifyClassified(entryId: String, classification: LoopClassification, loopLabel: String?) {
         if (!canNotify()) return
         ensureChannel()
