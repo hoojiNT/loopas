@@ -1,0 +1,49 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://loop-assistant/schema/loop-review.json",
+  "title": "LoopReview",
+  "description": "A stored summary produced by folding every LoopEntry inside a cadence window into a single LLM call — the 'batch over time' rule in architecture.md §3.3, and the reason LoopClassifierRepository.summarize() exists separately from classify(). Stored rather than recomputed because each one costs a real call to the more expensive tier, and because the sequence of reviews over time is itself what reveals quarter-level patterns.",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Client-generated unique identifier."
+    },
+    "cadence": {
+      "type": "string",
+      "enum": ["DAILY", "WEEKLY", "QUARTERLY"],
+      "description": "Review rhythm this summary answers. Only cadences longer than a day are batched — DAILY is already served in real time by per-entry classification."
+    },
+    "periodStart": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Start of the window that was summarised. A sliding window counted back from the run, not a calendar boundary: a review may run days late (device off, no network) and must still cover its whole window."
+    },
+    "periodEnd": {
+      "type": "string",
+      "format": "date-time",
+      "description": "End of the summarised window — the moment the review ran."
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "ISO-8601 timestamp of when the summary was stored."
+    },
+    "entryCount": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "How many entries went into the call. A window with no entries produces no review at all, so this is never zero."
+    },
+    "summary": {
+      "type": "string",
+      "description": "The model's answer to the cadence question (ReviewCadence.promptVi)."
+    },
+    "generatedByModel": {
+      "type": ["string", "null"],
+      "description": "Model that actually answered, read from the response. Exists for cost tracking, same rationale as LoopEntry.classifiedByModel, so it must stay truthful when the provider changes."
+    }
+  },
+  "required": ["id", "cadence", "periodStart", "periodEnd", "createdAt", "entryCount", "summary"],
+  "additionalProperties": false
+}

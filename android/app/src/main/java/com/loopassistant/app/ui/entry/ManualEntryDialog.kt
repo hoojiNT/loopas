@@ -19,21 +19,21 @@ fun ManualEntryDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("What's the loop?") },
+        title = { Text("Đang lặp lại điều gì?") },
         text = {
             OutlinedTextField(
                 value = text,
                 onValueChange = { text = it },
-                placeholder = { Text("Describe what's happening right now…") },
+                placeholder = { Text("Mô tả việc đang diễn ra ngay lúc này…") },
             )
         },
         confirmButton = {
             TextButton(onClick = { onSubmit(text) }, enabled = text.isNotBlank()) {
-                Text("Submit")
+                Text("Ghi nhận")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text("Huỷ") }
         },
     )
 }

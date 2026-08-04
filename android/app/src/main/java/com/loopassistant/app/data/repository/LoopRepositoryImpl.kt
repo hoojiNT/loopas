@@ -22,6 +22,9 @@ class LoopRepositoryImpl @Inject constructor(
     override fun observeLoops(status: LoopStatus): Flow<List<Loop>> =
         dao.observeByStatus(status).map { entities -> entities.map { it.toDomain() } }
 
+    override fun observeById(loopId: String): Flow<Loop?> =
+        dao.observeById(loopId).map { it?.toDomain() }
+
     override suspend fun getActiveLoops(): List<Loop> =
         dao.getByStatus(LoopStatus.ACTIVE).map { it.toDomain() }
 

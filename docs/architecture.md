@@ -77,6 +77,15 @@ Ba quyết định đáng ghi lại:
 
 **Phân loại chạy nền (WorkManager).** Ghi nhận lưu ngay với `classification = null` rồi enqueue `ClassifyWorker`; kết quả về bằng notification. Cần thiết vì độ trễ nhà cung cấp không kiểm soát được (đo thực tế: một reasoning model 27B chạy local mất 4 phút 44 giây cho một lần phân loại) và vì mất mạng là chuyện bình thường — trước đây lỗi mạng khiến entry mắc kẹt vĩnh viễn ở trạng thái chưa phân loại.
 
+**Cái giá của việc chạy nền: thất bại cũng im lặng.** Hai lưới chắn cho việc đó. Thứ nhất, `LlmException.NotConfigured` tách khỏi `Transport` và được cả hai worker coi là lỗi vĩnh viễn — chưa nhập key thì thử lại bao nhiêu lần cũng vậy, chỉ tốn pin. Thứ hai, màn hình chính hiện băng cảnh báo khi `LlmConfig.isConfigured == false`: đây đúng là trạng thái của lần chạy đầu tiên, và nếu không nói ra thì người dùng chỉ thấy ghi nhận của mình biến mất vào hư không. Sửa Cài đặt xong, nút "Phân loại lại tất cả" kéo lại toàn bộ hàng chờ thay vì bắt chạm từng entry.
+
+**Review theo nhịp cũng chạy bằng WorkManager.** `ReviewWorker` gộp toàn bộ
+entry trong cửa sổ của một cadence thành đúng **một** lệnh gọi SUMMARIZE — hiện
+thực trực tiếp của mục 3.3.3 dưới đây. Lịch định kỳ đặt lại ở mỗi lần khởi động
+app với policy `KEEP` (WorkManager mất lịch khi người dùng xoá dữ liệu app,
+nhưng lịch đang chạy thì không bị reset). Người dùng vẫn bấm chạy ngay được;
+lệnh thủ công dùng `REPLACE` vì ý định mới nhất mới là ý định hiện tại.
+
 **Bẫy khi dev với server local trên emulator:** `10.0.2.2` là alias tới loopback của máy host, nhưng NAT user-mode của emulator ngắt kết nối khi server im lặng quá lâu (đo được: đứt sau 32 giây trong lúc model suy luận). Với model chậm, dựng `adb reverse tcp:1234 tcp:1234` rồi trỏ base URL vào `http://127.0.0.1:1234/v1/` để bỏ qua NAT.
 
 ### 3.2 Backend (Cloudflare Worker, TypeScript)

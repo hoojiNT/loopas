@@ -99,5 +99,14 @@ sealed class LlmException(message: String, cause: Throwable? = null) : Exception
         "Model $modelId không trả về nội dung nào.",
     )
 
+    /**
+     * Chưa có nhà cung cấp nào để gọi. Tách khỏi [Transport] vì đây là lỗi vĩnh
+     * viễn cho tới khi người dùng vào Cài đặt — worker thử lại bao nhiêu lần
+     * cũng vậy, chỉ tốn pin và đẩy nguyên nhân thật ra xa.
+     */
+    class NotConfigured : LlmException(
+        "Chưa cấu hình nhà cung cấp LLM — mở Cài đặt để thiết lập.",
+    )
+
     class Transport(message: String, cause: Throwable? = null) : LlmException(message, cause)
 }

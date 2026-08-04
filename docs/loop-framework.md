@@ -60,7 +60,10 @@ nguyên byte-for-byte thì prompt caching mới có tác dụng). LLM trả về
 (`Loop.normalizeLabel`), vốn có unique index ở DB chống trùng.
 
 `LoopStatus.ARCHIVED` chính là hiện thực của một can thiệp cấp EXISTENCE —
-trả lời "không" cho câu hỏi "loop này có nên tồn tại nữa không?".
+trả lời "không" cho câu hỏi "loop này có nên tồn tại nữa không?". Loop đã lưu
+trữ không còn nằm trong danh sách ứng viên khi gom cụm entry mới, nhưng **vẫn
+hiện ra ở màn hình chính** trong mục gập lại "Đã lưu trữ": một quyết định dừng
+là thứ đáng xem lại, và nếu giấu hẳn thì loop đóng nhầm không còn đường mở lại.
 
 ## Sức khỏe vòng lặp (`LoopHealth`)
 
@@ -75,6 +78,16 @@ nhiều vòng" mà vẫn giữ chi phí ở mức mục 3.3 architecture.md yêu
 | `stuckAtExecution` | Cờ cảnh báo trung tâm: loop liên tục cần "cố gắng hơn" mà không tiến triển → tín hiệu đi lên STRUCTURE |
 | `dominantInterventionLevel` | Cấp can thiệp hay gặp nhất; khi hòa thì nghiêng về cấp **cao hơn**, vì mắc kẹt ở cấp thấp là thất bại điển hình |
 | `trend` | So nửa cũ với nửa mới của chuỗi entry: IMPROVING / STABLE / WORSENING / INSUFFICIENT_DATA |
+
+**Đường đi ra UI:** `ObserveLoopOverview` (domain, Kotlin thuần) ghép danh sách
+`Loop` với toàn bộ `LoopEntry` để dựng `LoopSummary` — không tốn thêm lệnh gọi
+LLM nào. Màn hình chính liệt kê **loop**, không phải entry, và sắp loop
+`needsAttention` (`stuckAtExecution` hoặc `trend == WORSENING`) lên đầu: sắp
+thuần theo thời gian sẽ chôn đúng những loop đang có vấn đề, vì mắc kẹt thường
+đi kèm bỏ bê. Loop ARCHIVED đi ra `archivedLoops` riêng (sắp theo lần ghi nhận
+gần nhất, không theo mức độ cần chú ý — đã dừng thì không còn gì để can thiệp).
+Entry chưa thuộc loop nào (`loopId == null`) nằm ở mục "Chưa gom nhóm" — hàng
+chờ review thủ công, có lối ra là `ManualVerdict` (xem dưới), không được giấu đi.
 
 ## Ba cấp độ can thiệp (`InterventionLevel`)
 
@@ -104,6 +117,19 @@ Cadence càng dài thì càng nên gộp nhiều entry thành 1 lệnh gọi LLM
 thay vì phân tích real-time từng entry — đây là lý do `LoopClassifierRepository`
 có riêng `summarize(entries, cadence)` tách khỏi `classify(transcript)`.
 
+`ReviewWorker` hiện thực nhịp này: WorkManager chạy định kỳ đúng những cadence
+có `shouldBatchLlmCall`, kết quả lưu thành `LoopReview` (bảng `loop_reviews`,
+schema chung ở `shared/schema/loop-review.json`). Ba điểm đáng nhớ:
+
+- **Cửa sổ trượt, không canh mốc lịch.** `ReviewCadence.windowStart(now)` đếm
+  lùi từ lúc chạy. Review có thể trễ vài ngày vì máy tắt hoặc mất mạng, mà một
+  bản tổng kết bỏ sót ba ngày gần nhất thì vô dụng đúng lúc cần nhất.
+- **Cửa sổ rỗng thì không gọi LLM và không lưu gì.** Lần chạy theo lịch kết
+  thúc im lặng; riêng khi người dùng bấm "tổng kết ngay", ViewModel kiểm tra
+  trước để trả lời ngay thay vì để họ chờ một worker không làm gì.
+- **`generatedByModel` đọc từ response**, cùng lý do với
+  `classifiedByModel` — cột này phục vụ theo dõi chi phí nên phải trung thực.
+
 ## Lọc input trước khi gọi LLM (`InputPreFilter`)
 
 Cost control ở phía client (mục 3.1 architecture.md), chạy hoàn toàn
@@ -111,6 +137,34 @@ on-device, không tốn API call. Trước khi gọi `LoopClassifierRepository.c
 ở tầng UI/ViewModel, entry bị lọc (rỗng, quá ngắn `< 3` từ, hoặc trùng lặp
 gần nhất) sẽ được lưu local với `classification = null` để người dùng
 review thủ công sau, thay vì mất hẳn dữ liệu hoặc tốn một lệnh gọi LLM.
+
+## Sửa tay: lối ra của hàng chờ (`ManualVerdict`)
+
+Bộ lọc trên chỉ đúng nếu hàng chờ có lối ra. Không có nó, entry bị lọc — cộng
+với entry mà `ClassifyWorker` bỏ cuộc sau một lỗi vĩnh viễn (cấu hình sai, model
+từ chối) — nằm lại mãi ở trạng thái chưa phân loại, và
+`ClassificationSource.USER` (thứ mà cả worker lẫn migration v1→v2 đều tính đến)
+không bao giờ xảy ra thật.
+
+`EntryTriageSheet` mở ra từ **mọi** thẻ ghi nhận, ở cả màn hình chính lẫn chi
+tiết loop, và làm bốn việc: gắn phán quyết tay, gom vào loop, gọi lại model, xoá
+hẳn. Bốn quyết định thiết kế đáng ghi lại:
+
+- **Người dùng chọn tiêu chí, không chọn nhãn.** Màn hình cho bật/tắt ba điều
+  kiện rồi tự suy ra GROWTH/DECAY, đúng luật `parseClassificationResponse` áp cho
+  phán quyết của LLM. Cho chọn thẳng "đây là growth" là mở lại đúng cái thiên vị
+  lạc quan mà framework muốn chặn.
+- **Cờ MAINTENANCE nằm riêng, không suy ra được từ ba tiêu chí.** Duy trì nằm
+  *ngoài* chiều growth/decay chứ không phải ở đáy của nó; bật cờ này thì cấp can
+  thiệp bị bỏ, cùng luật cứng với đường LLM.
+- **Sửa tay xong thì `source = USER` và `classifiedByModel = null`** — kể cả khi
+  người dùng không đổi gì so với phán quyết cũ của model. Thẩm quyền đã chuyển,
+  và gán tên model cho một phán quyết không tốn token nào là báo cáo sai chi phí.
+- **"Phân loại lại bằng model" xoá phán quyết cũ trước khi enqueue.**
+  `ClassifyWorker` cố tình bỏ qua entry đã có phán quyết để một worker cũ còn nằm
+  chờ không ghi đè người dùng; xoá trước là cách nói "lần này thì được" mà không
+  phải nới lỏng lưới an toàn đó. Lệnh này dùng `REPLACE` vì lần thử trước có thể
+  đang nằm chờ backoff hàng chục phút.
 
 ## Entity trung tâm (`LoopEntry` / `LoopClassification`)
 

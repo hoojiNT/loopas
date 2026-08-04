@@ -33,3 +33,32 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
         )
     }
 }
+
+/**
+ * v2 → v3: lưu lại bản tổng kết theo nhịp review
+ * ([com.loopassistant.app.domain.loop.LoopReview]).
+ *
+ * Chỉ thêm bảng mới, không đụng dữ liệu cũ — không có gì để backfill vì trước
+ * v3 chưa từng có lần review nào chạy.
+ */
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS loop_reviews (
+                id TEXT NOT NULL PRIMARY KEY,
+                cadence TEXT NOT NULL,
+                periodStart INTEGER NOT NULL,
+                periodEnd INTEGER NOT NULL,
+                createdAt INTEGER NOT NULL,
+                entryCount INTEGER NOT NULL,
+                summary TEXT NOT NULL,
+                generatedByModel TEXT
+            )
+            """.trimIndent(),
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS index_loop_reviews_createdAt ON loop_reviews (createdAt)",
+        )
+    }
+}

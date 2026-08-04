@@ -5,6 +5,7 @@ import com.loopassistant.app.domain.loop.ClassificationSource
 import com.loopassistant.app.domain.loop.InterventionLevel
 import com.loopassistant.app.domain.loop.LoopStatus
 import com.loopassistant.app.domain.loop.LoopType
+import com.loopassistant.app.domain.loop.ReviewCadence
 import java.time.Instant
 
 class Converters {
@@ -31,6 +32,12 @@ class Converters {
 
     @TypeConverter
     fun toLoopStatus(value: String?): LoopStatus? = value?.let(LoopStatus::valueOf)
+
+    @TypeConverter
+    fun fromReviewCadence(value: ReviewCadence?): String? = value?.name
+
+    @TypeConverter
+    fun toReviewCadence(value: String?): ReviewCadence? = value?.let(ReviewCadence::valueOf)
 
     @TypeConverter
     fun fromClassificationSource(value: ClassificationSource?): String? = value?.name

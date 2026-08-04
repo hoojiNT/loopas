@@ -118,5 +118,13 @@ enum class LoopTrend {
     IMPROVING,
     STABLE,
     WORSENING,
-    INSUFFICIENT_DATA,
+    INSUFFICIENT_DATA;
+
+    val displayNameVi: String
+        get() = when (this) {
+            IMPROVING -> "Đang tốt lên"
+            STABLE -> "Đi ngang"
+            WORSENING -> "Đang xấu đi"
+            INSUFFICIENT_DATA -> "Chưa đủ dữ liệu"
+        }
 }
