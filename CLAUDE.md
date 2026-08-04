@@ -60,7 +60,7 @@ data/local/           Room
 
 Consequences that are easy to break:
 
-- **Failure is silent by design.** Both workers treat `LlmException.Refused`, `Truncated`, and `NotConfigured` as terminal (`Result.failure()`); everything else retries. Adding a permanent error class without adding it to those branches gives an infinite retry loop the user never sees.
+- **Failure is silent by design.** Both workers ask `LlmException.isTerminal` whether to `Result.failure()` or `Result.retry()`. That property is the single list of permanent errors, written as a `when` with no `else` so a new `LlmException` subclass is a compile error rather than an infinite retry loop the user never sees — which is exactly what shipped before HTTP 402 was mapped. Map new HTTP statuses in `toLlmException()`, and classify them there: retrying is only correct for things that fix themselves (429, 5xx, network, `EmptyContent`).
 - **`ClassifyWorker` skips entries that already have a classification**, so a stale queued worker cannot overwrite a user's hand verdict. Re-classification must clear the verdict first (`requestReclassification`), which is why that method exists.
 - Unclassified entries are a **queue with an exit**, not a dead state: `EntryTriageSheet` (hand verdict / assign loop / re-run model / delete) plus "Phân loại lại tất cả" on the dashboard.
 
@@ -86,9 +86,17 @@ A `LoopEntry` is one capture; a `Loop` is the recurring thing, spanning many ent
 
 Cost control before any of this: `InputPreFilter` drops empty / <3-word / duplicate input on-device, saving the entry unclassified rather than spending a call.
 
+### Cost is measured, not assumed
+
+Every successful call writes one row to `llm_calls` from `LlmClientRouter` — the single point every call passes through, so a new task can't forget to account for itself and Settings' "test connection" (real money) is counted too. `costUsd` stays `null` rather than `0.0` when a provider doesn't report price: "not measurable" and "free" are different facts. The ledger is a lower bound — a truncated or refused response may still be billed but is already a `Result.failure` by then.
+
+Measured on OpenRouter (Aug 2026): ~$0.00018 per classification, so cost is not the binding constraint at personal scale — labelled data is. `ModelBakeOffTest` (`src/test`, skipped unless `OPENROUTER_API_KEY` is set, so CI spends nothing) replays hand-labelled transcripts across models. Its most useful column is "broken JSON", not accuracy: that's where a provider silently downgrading `json_schema` to `json_object` shows up.
+
+`LlmProvider.OPENROUTER` is deliberately separate from `OPENAI_COMPAT` despite sharing the client and the wire protocol — it differs in *policy*: it requires an API key (`requiresApiKey`, which `isConfigured` reads), and it needs `provider.require_parameters = true` or OpenRouter may route to an endpoint that doesn't support `json_schema` and quietly fall back to `json_object`.
+
 ### Persistence contracts
 
-`shared/schema/*.json` is the single definition of `LoopEntry`, `Loop`, `LoopReview`, and the classify response — client Room entities and any future worker must both match it. Changing a field means updating the schema in the same commit.
+`shared/schema/*.json` is the single definition of `LoopEntry`, `Loop`, `LoopReview`, `LlmCall`, and the classify response — client Room entities and any future worker must both match it. Changing a field means updating the schema in the same commit.
 
 Room uses `exportSchema = true` into `app/schemas/`. A DB version bump needs a hand-written `Migration` in `Migrations.kt` plus the exported JSON, and `MigrationTest` verifies user data survives. The exported schemas are wired into `androidTest` assets in `build.gradle.kts` — without them `MigrationTestHelper` cannot run.
 
