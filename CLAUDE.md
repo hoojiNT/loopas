@@ -1,0 +1,101 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+Loop Assistant — a local-first Android app that captures short voice/text notes ("loop entries") and classifies them with an LLM into a loop type (MAINTENANCE / GROWTH / DECAY) and an intervention level (EXECUTION / STRUCTURE / EXISTENCE).
+
+Only Giai đoạn 1 (Phase 1) exists: Android client calling an LLM provider directly. `docs/architecture.md` describes a `worker/` (Cloudflare Worker) and D1 sync for later phases — **that code does not exist yet**; don't assume it does.
+
+`docs/architecture.md` and `docs/loop-framework.md` are authoritative and written in Vietnamese. They record *why* decisions were made, several of them from bugs that already happened. Read the relevant section before changing classification, cost, or persistence behaviour, and update them in the same commit when behaviour changes.
+
+## Commands
+
+All Gradle commands run from `android/`.
+
+```bash
+./gradlew build                 # compile + unit tests + lint (what CI runs)
+./gradlew test                  # unit tests only (JVM, no device)
+./gradlew lint                  # Android lint
+./gradlew installDebug          # install onto a running emulator/device
+
+# a single test class or method — must target the variant task; the aggregate
+# `test` task rejects --tests with "Unknown command-line option"
+./gradlew :app:testDebugUnitTest --tests '*LoopHealthTest'
+./gradlew :app:testDebugUnitTest --tests '*LoopHealthTest.trend*'
+```
+
+`app/src/androidTest/` holds `MigrationTest` and needs a device: `./gradlew connectedAndroidTest`.
+
+`local.properties` needs `sdk.dir`. It also feeds `BuildConfig.ANTHROPIC_API_KEY`, but **no Kotlin code reads that field** — the API key is entered in Settings and stored in DataStore at runtime.
+
+### Running on an emulator
+
+AVDs on this machine live in `~/.config/.android/avd`, so the emulator finds nothing without the env var:
+
+```bash
+ANDROID_AVD_HOME=~/.config/.android/avd ~/Android/Sdk/emulator/emulator -avd <name> &
+```
+
+Debug builds allow cleartext HTTP to `10.0.2.2` / `127.0.0.1` / `localhost` only (`src/debug/res/xml/network_security_config.xml`), for local LLM servers. Release forces HTTPS. Note the trap documented in `architecture.md` §3.1: the emulator's user-mode NAT drops `10.0.2.2` connections when a slow model stays silent (~32s), so use `adb reverse tcp:1234 tcp:1234` and point the base URL at `127.0.0.1`.
+
+## Architecture
+
+### Layering and its two seams
+
+```
+ui/ (Compose + ViewModels)
+domain/loop/          pure Kotlin, no android.* imports — JUnit-testable without a device
+data/repository/      LoopClassifierRepository impl  ← seam 1: direct LLM now, Worker proxy later
+data/llm/             LlmClient (LlmClientRouter)    ← seam 2: Anthropic vs OpenAI-compatible
+data/local/           Room
+```
+
+`LlmRequest` carries an `LlmTask` (CLASSIFY / SUMMARIZE), never a model name — model tiering is each provider's business, so Anthropic maps Haiku/Sonnet while a local server may load one model for both. Base URL and auth headers are per-call parameters (`@Url` + `@HeaderMap`), not Retrofit construction-time config, so switching providers in Settings needs no rebuild.
+
+### Classification runs in the background, always
+
+`submitTranscript` saves the entry with `classification = null` and returns immediately; `ClassifyWorker` does the LLM call and reports back by notification. Capture must never wait on a provider (a local reasoning model was measured at 4m44s for one classification) or on connectivity.
+
+Consequences that are easy to break:
+
+- **Failure is silent by design.** Both workers treat `LlmException.Refused`, `Truncated`, and `NotConfigured` as terminal (`Result.failure()`); everything else retries. Adding a permanent error class without adding it to those branches gives an infinite retry loop the user never sees.
+- **`ClassifyWorker` skips entries that already have a classification**, so a stale queued worker cannot overwrite a user's hand verdict. Re-classification must clear the verdict first (`requestReclassification`), which is why that method exists.
+- Unclassified entries are a **queue with an exit**, not a dead state: `EntryTriageSheet` (hand verdict / assign loop / re-run model / delete) plus "Phân loại lại tất cả" on the dashboard.
+
+### Framework invariants
+
+These live in both the LLM path (`parseClassificationResponse`) and the manual path (`ManualVerdict`). Change one, change the other, or the two disagree:
+
+- **`loopType` is derived from the three criteria, never taken from the model.** All three true → GROWTH, anything else → DECAY. There is no "half growth". `isMaintenance` is a separate axis, not the bottom of that scale.
+- **MAINTENANCE has no intervention level** — forced to null rather than trusted to the model or the user.
+- **`source` is the "is it classified?" column, not `classifiedByModel`.** A `ClassificationSource.USER` verdict has `classifiedByModel = null` and is still valid; that column exists only for cost tracking and must stay truthful (read from the response, never a compile-time constant).
+- **`summary` may be blank.** Don't discard a whole classification over a missing description.
+- **`matchedLoopId` is verified against the exact list that was sent**, then falls back to normalized-label lookup (`Loop.normalizeLabel`, unique-indexed). Models invent ids, and a dangling reference is worse than a duplicate loop.
+
+### Prompt caching constrains where data goes
+
+The system prompt must stay byte-for-byte identical between calls or prompt caching is worthless. Everything variable — including the list of active loops used for clustering — goes in the **user message**. `prompt/ClassificationPrompt.kt` holds provider-neutral content; request shape (Anthropic `output_config` vs OpenAI `response_format`) belongs to each `LlmClient`.
+
+### Loop vs LoopEntry, and where verdicts come from
+
+A `LoopEntry` is one capture; a `Loop` is the recurring thing, spanning many entries. Per-entry LLM verdicts are only snapshots — `stateRetained` is by definition a property "across iterations", so loop-level judgement comes from `LoopHealth.from(entries)`, computed locally with **no extra LLM call**. `ObserveLoopOverview` joins loops with entries for the dashboard; keep that aggregation in `domain/` so its ordering rules stay unit-testable.
+
+`LoopStatus.ARCHIVED` is the implementation of an EXISTENCE-level intervention. Archived loops leave the clustering candidate list but stay visible in a collapsed section — hiding them strands the "reopen" action.
+
+Cost control before any of this: `InputPreFilter` drops empty / <3-word / duplicate input on-device, saving the entry unclassified rather than spending a call.
+
+### Persistence contracts
+
+`shared/schema/*.json` is the single definition of `LoopEntry`, `Loop`, `LoopReview`, and the classify response — client Room entities and any future worker must both match it. Changing a field means updating the schema in the same commit.
+
+Room uses `exportSchema = true` into `app/schemas/`. A DB version bump needs a hand-written `Migration` in `Migrations.kt` plus the exported JSON, and `MigrationTest` verifies user data survives. The exported schemas are wired into `androidTest` assets in `build.gradle.kts` — without them `MigrationTestHelper` cannot run.
+
+WorkManager's default initializer is disabled in the manifest so Hilt can inject workers (`Configuration.Provider` in `LoopAssistantApp`). Periodic review work is re-enqueued on every app start with `KEEP`.
+
+## Conventions
+
+- **User-facing strings are Vietnamese**, including exception messages that reach the UI. Code identifiers are English.
+- **Comments explain why, not what** — the tradeoff, the measured number, the bug that motivated the line. Match that density; a comment restating the code is noise here.
+- Commit messages are prose in Vietnamese explaining the reasoning, subject line in English imperative.
