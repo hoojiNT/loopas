@@ -1,7 +1,9 @@
 package com.loopassistant.app.data.local
 
 import androidx.room.TypeConverter
+import com.loopassistant.app.domain.loop.ClassificationSource
 import com.loopassistant.app.domain.loop.InterventionLevel
+import com.loopassistant.app.domain.loop.LoopStatus
 import com.loopassistant.app.domain.loop.LoopType
 import java.time.Instant
 
@@ -23,4 +25,17 @@ class Converters {
 
     @TypeConverter
     fun toInterventionLevel(value: String?): InterventionLevel? = value?.let(InterventionLevel::valueOf)
+
+    @TypeConverter
+    fun fromLoopStatus(value: LoopStatus?): String? = value?.name
+
+    @TypeConverter
+    fun toLoopStatus(value: String?): LoopStatus? = value?.let(LoopStatus::valueOf)
+
+    @TypeConverter
+    fun fromClassificationSource(value: ClassificationSource?): String? = value?.name
+
+    @TypeConverter
+    fun toClassificationSource(value: String?): ClassificationSource? =
+        value?.let(ClassificationSource::valueOf)
 }

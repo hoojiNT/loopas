@@ -13,6 +13,11 @@ data class LoopEntry(
     val id: String,
     val createdAt: Instant,
     val rawTranscript: String,
+    /**
+     * [Loop] mà entry này thuộc về — null khi chưa gom cụm được (entry chưa
+     * phân loại, hoặc dữ liệu tạo ra trước khi khái niệm Loop tồn tại).
+     */
+    val loopId: String?,
     val classification: LoopClassification?,
 ) {
     /** Entry chưa được LLM phân loại — do lỗi mạng, hoặc bị lọc bởi InputPreFilter */
@@ -28,13 +33,31 @@ data class LoopClassification(
     val interventionLevel: InterventionLevel?,
     val criteria: GrowthLoopCriteria,
     val summary: String,
-    /** Model dùng để phân loại — phục vụ theo dõi chi phí (Haiku vs Sonnet) */
-    val classifiedByModel: String,
+    /**
+     * Model dùng để phân loại — phục vụ theo dõi chi phí (Haiku vs Sonnet).
+     * Null khi phán quyết do người dùng tự gắn, không qua LLM.
+     */
+    val classifiedByModel: String?,
+    val source: ClassificationSource,
 ) {
     init {
-        require(summary.isNotBlank()) { "Summary không được rỗng" }
         // interventionLevel chỉ có ý nghĩa khi loop KHÔNG phải GROWTH thuần túy,
         // hoặc khi người dùng đang tự vấn một loop có vấn đề — cho phép null
         // với MAINTENANCE loop vì chúng không cần can thiệp cấp độ nào.
+        //
+        // summary được phép rỗng: một lần phân loại vẫn có giá trị nghiệp vụ
+        // (loại loop, tiêu chí, cấp can thiệp) kể cả khi LLM trả về summary
+        // trống — không đánh đổi cả kết quả để lấy một dòng mô tả.
     }
+}
+
+/**
+ * Ai ra phán quyết. Tách bạch với [LoopClassification.classifiedByModel]
+ * (vốn chỉ để theo dõi chi phí) vì đây là thông tin nghiệp vụ: phán quyết
+ * người dùng sửa tay có thẩm quyền cao hơn phán quyết của LLM, và không
+ * được bị ghi đè khi phân loại lại.
+ */
+enum class ClassificationSource {
+    LLM,
+    USER,
 }

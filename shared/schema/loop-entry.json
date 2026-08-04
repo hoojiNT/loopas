@@ -19,6 +19,11 @@
       "type": "string",
       "description": "Raw text captured from voice (via SpeechRecognizer) or manual entry."
     },
+    "loopId": {
+      "type": ["string", "null"],
+      "format": "uuid",
+      "description": "The Loop (see loop.json) this entry is an iteration of. Null when the entry could not be clustered — it was never classified, or it predates the Loop concept."
+    },
     "loopType": {
       "type": ["string", "null"],
       "enum": ["MAINTENANCE", "GROWTH", "DECAY", null],
@@ -43,11 +48,16 @@
     },
     "summary": {
       "type": ["string", "null"],
-      "description": "Short LLM-generated summary of the entry. Null until classified."
+      "description": "Short summary of the entry. May be empty even on a classified entry — a missing description is not worth discarding an otherwise valid classification for."
     },
     "classifiedByModel": {
       "type": ["string", "null"],
-      "description": "Which model produced the classification (e.g. claude-haiku-4-5). Null until classified."
+      "description": "Which model produced the classification (e.g. claude-haiku-4-5). Null when the classification came from the user rather than an LLM, and null until classified. Cost tracking only — use `source` to tell whether the entry is classified."
+    },
+    "source": {
+      "type": ["string", "null"],
+      "enum": ["LLM", "USER", null],
+      "description": "Who made the call. This — not classifiedByModel — is the marker that an entry has been classified at all. A USER verdict outranks an LLM one and must not be overwritten by re-classification."
     }
   },
   "required": ["id", "createdAt", "rawTranscript"],

@@ -26,6 +26,15 @@
       "enum": ["EXECUTION", "STRUCTURE", "EXISTENCE", null],
       "description": "Null when isMaintenance is true."
     },
+    "loopLabel": {
+      "type": "string",
+      "maxLength": 60,
+      "description": "Name of the recurring loop this entry belongs to — the activity, never the single occurrence. When matchedLoopId is set, this repeats that loop's existing label verbatim."
+    },
+    "matchedLoopId": {
+      "type": ["string", "null"],
+      "description": "Id of an existing loop, chosen from the 'Known loops' list in the user message. Null means the model proposes a new loop. The client validates this id against the list it actually sent — a hallucinated id falls back to label lookup rather than producing a dangling reference."
+    },
     "summary": {
       "type": "string",
       "maxLength": 280,
@@ -37,6 +46,7 @@
     "stateRetained",
     "hasFeedbackSignal",
     "adjustsBasedOnFeedback",
+    "loopLabel",
     "summary"
   ],
   "additionalProperties": false

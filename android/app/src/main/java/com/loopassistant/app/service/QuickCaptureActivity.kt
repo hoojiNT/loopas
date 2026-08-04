@@ -77,7 +77,7 @@ private fun QuickCaptureScreen(viewModel: QuickCaptureViewModel, onFinish: () ->
     val uiState by viewModel.uiState.collectAsState()
 
     LaunchedEffect(uiState) {
-        if (uiState is QuickCaptureUiState.Done || uiState is QuickCaptureUiState.DoneUnclassified) {
+        if (uiState is QuickCaptureUiState.Saved) {
             delay(AUTO_FINISH_DELAY_MS)
             onFinish()
         }
@@ -85,12 +85,15 @@ private fun QuickCaptureScreen(viewModel: QuickCaptureViewModel, onFinish: () ->
 
     Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
         when (val state = uiState) {
-            is QuickCaptureUiState.Listening -> Text("Listening…", style = MaterialTheme.typography.headlineSmall)
-            is QuickCaptureUiState.Submitting -> CircularProgressIndicator()
-            is QuickCaptureUiState.Done -> Text("Saved.", style = MaterialTheme.typography.headlineSmall)
-            is QuickCaptureUiState.DoneUnclassified ->
-                Text("Đã lưu (chưa phân loại).", style = MaterialTheme.typography.headlineSmall)
-            is QuickCaptureUiState.Error -> Text(state.message, style = MaterialTheme.typography.bodyMedium)
+            is QuickCaptureUiState.Listening ->
+                Text("Đang nghe…", style = MaterialTheme.typography.headlineSmall)
+            is QuickCaptureUiState.Saving -> CircularProgressIndicator()
+            // Chỉ báo đã lưu rồi đóng ngay — phán quyết phân loại sẽ tới sau
+            // bằng notification, không giữ người dùng lại chờ.
+            is QuickCaptureUiState.Saved ->
+                Text("Đã lưu · đang phân loại", style = MaterialTheme.typography.headlineSmall)
+            is QuickCaptureUiState.Error ->
+                Text(state.message, style = MaterialTheme.typography.bodyMedium)
         }
     }
 }

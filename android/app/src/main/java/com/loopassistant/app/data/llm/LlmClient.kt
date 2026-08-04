@@ -1,0 +1,103 @@
+package com.loopassistant.app.data.llm
+
+import kotlinx.serialization.json.JsonObject
+
+/**
+ * Hợp đồng trung lập với nhà cung cấp LLM. Nằm DƯỚI
+ * [com.loopassistant.app.domain.loop.LoopClassifierRepository] — repository lo
+ * nghiệp vụ (prompt gì, parse ra sao), client này chỉ lo vận chuyển.
+ *
+ * Nhờ vậy đổi Anthropic ↔ LM Studio ↔ Cloudflare Workers AI không đụng tới
+ * domain lẫn UI.
+ */
+interface LlmClient {
+    suspend fun complete(request: LlmRequest): Result<LlmResponse>
+}
+
+/**
+ * Loại tác vụ, KHÔNG phải tên model.
+ *
+ * Model tiering là chuyện riêng của từng nhà cung cấp: Anthropic map
+ * CLASSIFY→Haiku / SUMMARIZE→Sonnet (mục 3.3 architecture.md), LM Studio có thể
+ * chỉ nạp một model cho cả hai, Workers AI lại có id riêng. Caller nói mình cần
+ * *việc gì*, client tự chọn model.
+ */
+enum class LlmTask {
+    /** Phân loại một entry — tác vụ đơn giản, ưu tiên model rẻ và nhanh */
+    CLASSIFY,
+
+    /** Tổng hợp pattern qua nhiều entry — cần model mạnh hơn, chịu được chậm */
+    SUMMARIZE,
+}
+
+data class LlmRequest(
+    val task: LlmTask,
+    /**
+     * Phần tĩnh, phải giống nhau byte-for-byte giữa các lần gọi thì prompt
+     * caching mới có tác dụng. Mọi thứ thay đổi phải nằm ở [userMessage].
+     */
+    val systemPrompt: String,
+    val userMessage: String,
+    /** null nghĩa là trả text tự do, không ràng buộc schema */
+    val jsonSchema: JsonObject? = null,
+    /** OpenAI-compatible bắt buộc đặt tên cho schema; Anthropic bỏ qua trường này */
+    val schemaName: String = "response",
+)
+
+data class LlmResponse(
+    val text: String,
+    /**
+     * Model THẬT SỰ đã trả lời, đọc từ response chứ không phải hằng số biên dịch.
+     * Đây là giá trị đi vào `LoopClassification.classifiedByModel`, vốn tồn tại
+     * để theo dõi chi phí — nên nó phải trung thực.
+     */
+    val modelId: String,
+    val finishReason: FinishReason,
+    val usage: TokenUsage? = null,
+)
+
+enum class FinishReason {
+    STOP,
+    /** Chạm trần token trước khi nói xong */
+    LENGTH,
+    /** Bị bộ lọc an toàn từ chối */
+    REFUSAL,
+    OTHER,
+}
+
+data class TokenUsage(
+    val inputTokens: Int = 0,
+    val outputTokens: Int = 0,
+    /**
+     * Token dùng cho chain-of-thought, nếu nhà cung cấp có báo. Reasoning model
+     * chạy local có thể tiêu 95% ngân sách token ở đây trước khi viết ra một chữ
+     * nào của câu trả lời — biết con số này mới chỉnh được trần token cho đúng.
+     */
+    val reasoningTokens: Int? = null,
+)
+
+sealed class LlmException(message: String, cause: Throwable? = null) : Exception(message, cause) {
+
+    /**
+     * Response bị cắt giữa chừng. Với structured output thì điều này luôn đồng
+     * nghĩa JSON hỏng, nên chặn ngay ở đây thay vì để parser ném ra lỗi
+     * "Unexpected EOF" chẳng nói lên điều gì.
+     */
+    class Truncated(val modelId: String, val outputTokens: Int?) : LlmException(
+        "Model $modelId bị cắt ở giới hạn token" +
+            (outputTokens?.let { " (đã sinh $it token)" } ?: "") +
+            " — tăng trần token cho tác vụ này.",
+    )
+
+    class Refused(val modelId: String) : LlmException("Model $modelId từ chối yêu cầu này.")
+
+    /**
+     * Không có nội dung nào để đọc. Hay gặp với reasoning model: toàn bộ ngân
+     * sách token rơi vào chain-of-thought, `content` trả về rỗng.
+     */
+    class EmptyContent(val modelId: String) : LlmException(
+        "Model $modelId không trả về nội dung nào.",
+    )
+
+    class Transport(message: String, cause: Throwable? = null) : LlmException(message, cause)
+}

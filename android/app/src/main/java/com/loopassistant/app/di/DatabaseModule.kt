@@ -3,7 +3,9 @@ package com.loopassistant.app.di
 import android.content.Context
 import androidx.room.Room
 import com.loopassistant.app.data.local.LoopAssistantDatabase
+import com.loopassistant.app.data.local.LoopDao
 import com.loopassistant.app.data.local.LoopEntryDao
+import com.loopassistant.app.data.local.MIGRATION_1_2
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -18,8 +20,15 @@ object DatabaseModule {
     @Provides
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): LoopAssistantDatabase =
-        Room.databaseBuilder(context, LoopAssistantDatabase::class.java, "loop-assistant.db").build()
+        Room.databaseBuilder(context, LoopAssistantDatabase::class.java, "loop-assistant.db")
+            // Cố tình KHÔNG dùng fallbackToDestructiveMigration: đây là nhật ký
+            // cá nhân của người dùng, mất một bản ghi là mất vĩnh viễn.
+            .addMigrations(MIGRATION_1_2)
+            .build()
 
     @Provides
     fun provideLoopEntryDao(database: LoopAssistantDatabase): LoopEntryDao = database.loopEntryDao()
+
+    @Provides
+    fun provideLoopDao(database: LoopAssistantDatabase): LoopDao = database.loopDao()
 }

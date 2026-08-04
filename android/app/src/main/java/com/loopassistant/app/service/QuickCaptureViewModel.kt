@@ -11,9 +11,13 @@ import javax.inject.Inject
 
 sealed interface QuickCaptureUiState {
     data object Listening : QuickCaptureUiState
-    data object Submitting : QuickCaptureUiState
-    data object Done : QuickCaptureUiState
-    data object DoneUnclassified : QuickCaptureUiState
+    data object Saving : QuickCaptureUiState
+
+    /**
+     * Đã lưu. Phân loại chạy tiếp ở nền và báo lại bằng notification — người
+     * dùng không đứng chờ LLM, vốn có thể mất vài phút hoặc cần đợi có mạng.
+     */
+    data object Saved : QuickCaptureUiState
     data class Error(val message: String) : QuickCaptureUiState
 }
 
@@ -27,16 +31,10 @@ class QuickCaptureViewModel @Inject constructor(
 
     fun submit(transcript: String) {
         viewModelScope.launch {
-            _uiState.value = QuickCaptureUiState.Submitting
+            _uiState.value = QuickCaptureUiState.Saving
             loopEntryRepository.submitTranscript(transcript)
-                .onSuccess { entry ->
-                    _uiState.value = if (entry.isUnclassified) {
-                        QuickCaptureUiState.DoneUnclassified
-                    } else {
-                        QuickCaptureUiState.Done
-                    }
-                }
-                .onFailure { _uiState.value = QuickCaptureUiState.Error(it.message ?: "Unknown error") }
+                .onSuccess { _uiState.value = QuickCaptureUiState.Saved }
+                .onFailure { _uiState.value = QuickCaptureUiState.Error(it.message ?: "Không lưu được") }
         }
     }
 

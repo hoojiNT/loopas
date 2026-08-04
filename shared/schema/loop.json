@@ -1,0 +1,35 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://loop-assistant/schema/loop.json",
+  "title": "Loop",
+  "description": "A recurring loop with an identity, spanning many LoopEntry records. This is what the framework actually reasons about: GrowthLoopCriteria.stateRetained ('something carries over between repetitions') is only measurable once the discrete entries are grouped under a Loop. The label is proposed by the LLM during classification and can be renamed by the user.",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Client-generated unique identifier."
+    },
+    "label": {
+      "type": "string",
+      "maxLength": 60,
+      "description": "Short name of the recurring activity (not of a single occurrence)."
+    },
+    "normalizedLabel": {
+      "type": "string",
+      "description": "Lowercased, whitespace-collapsed label. Carries a unique index so two loops cannot share one identity — the LLM often re-labels the same loop with different casing or spacing."
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "ISO-8601 timestamp of when the loop was first identified."
+    },
+    "status": {
+      "type": "string",
+      "enum": ["ACTIVE", "ARCHIVED"],
+      "description": "ACTIVE loops are offered to the classifier as clustering candidates. ARCHIVED is the outcome of an EXISTENCE-level intervention — answering 'no' to 'should this loop still exist?'."
+    }
+  },
+  "required": ["id", "label", "normalizedLabel", "createdAt", "status"],
+  "additionalProperties": false
+}
