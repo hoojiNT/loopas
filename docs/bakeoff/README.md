@@ -132,8 +132,17 @@ minh bằng số là sửa đúng. Tick dần ở các run sau.
 - [x] ~~Xem lại 5 fixture bị nhiều model cùng sai~~ — **không có fixture nào khó
       thật**; danh sách đó là artefact của lỗi đếm, xem đính chính bên trên.
       Run 3 xác nhận lại: fixture tệ nhất chỉ 4/19.
-- [ ] Thêm fixture có `activeLoops` khác rỗng để kiểm được bước gom cụm loop.
-      *(đã viết xong 6 fixture, sẽ đo ở run 4)*
+- [x] Thêm fixture có `activeLoops` khác rỗng để kiểm được bước gom cụm loop —
+      **run 4: gom cụm 98.6% đúng, 0 khớp nhầm, 0.6% bịa id**, và mọi lần bịa đều
+      xảy ra khi danh sách KHÔNG rỗng.
+- [ ] `calls.jsonl` chưa ghi lại `matchedLoopId` model trả về, nên khi nó bịa thì
+      không biết nó bịa ra *cái gì* — id méo, nhãn thay vì id, hay id của một
+      loop khác. Ba nguyên nhân đó cần ba cách sửa prompt khác nhau.
+- [ ] Đo lại gom cụm với danh sách **10–30 loop** thay vì 2. Run 4 cho thấy model
+      bịa bằng cách bóp méo danh sách có thật, nên rủi ro tăng theo số loop —
+      kết quả ở quy mô 2 loop không ngoại suy được.
+- [ ] Xem lại nhãn `cluster-label-case-variant`: `hasFeedbackSignal` nhiều khả
+      năng phải là `false`. Xem mục run 4.
 - [x] Chạy lặp mỗi fixture nhiều lần rồi lấy trung vị — **run 3 chạy 3 lượt**,
       thêm cột "Ổn định". Kết quả: model **không** thất thường như run 2 gợi ý;
       chênh lệch run 1 ↔ run 2 là do nhiễu nhà cung cấp và bug của ta.
@@ -376,6 +385,106 @@ Bước 4 của prompt chưa từng được đo qua ba lượt chạy. Đây l�
 run 3 chứ không từ bảng có bug, nên đáng tin hơn con số $0.03 đã sai 6,5 lần lần
 trước.
 
+## Run 4 — kết quả: gom cụm gần như không hỏng (2026-08-05, `fa24d28`)
+
+[Bảng đầy đủ](runs/2026-08-05-r1785917240.md) · 8 model × 26 fixture × 3 lượt =
+624 lệnh gọi · **$0.2521** · `promptHash 67027833` (**y hệt run 3**) ·
+`fixturesHash dad10a93`
+
+Trên **495 lệnh gọi trả lời được**:
+
+| Kết cục | Số lần | Tỉ lệ |
+|---|---|---|
+| Khớp đúng | 488 | **98.6%** |
+| Bỏ sót | 4 | 0.8% |
+| **Khớp nhầm** | **0** | **0%** |
+| Bịa id | 3 | 0.6% |
+
+| Model | Khớp đúng | Bỏ sót | Khớp nhầm | Bịa id |
+|---|---|---|---|---|
+| google/gemini-2.5-flash-lite | **100%** | 0 | 0 | 0 |
+| openai/gpt-5-nano | **100%** | 0 | 0 | 0 |
+| openai/gpt-oss-20b | **100%** | 0 | 0 | 0 |
+| deepseek/deepseek-v4-flash | **100%** | 0 | 0 | 0 |
+| meta-llama/llama-4-scout | 99% | 0 | 0 | 1 |
+| openai/gpt-5-mini | 97% | 0 | 0 | **2** |
+| mistralai/mistral-nemo | 92% | 4 | 0 | 0 |
+
+### Chấm điểm: hai đúng, một đúng rất mạnh, hai sai
+
+**F — đúng.** Bịa id 3/495 = **0.6%**, dưới ngưỡng 5% rất xa.
+
+**G — đúng, và đúng mạnh hơn dạng đã phát biểu.** Cả **ba** lần bịa đều xảy ra ở
+fixture **có** danh sách loop. Trên khoảng 360 lệnh gọi mà ta gửi `(none yet)`,
+**không model nào bịa ra một id nào**, một lần cũng không.
+
+Đây là một phát hiện về *cơ chế*, không chỉ về tần suất: model không bịa id từ hư
+không, nó **bóp méo một danh sách có thật**. Nghĩa là rủi ro tỉ lệ thuận với số
+loop đang hoạt động — sẽ tăng theo thời gian sử dụng, chứ không phải hằng số. Bộ
+fixture này chỉ gửi 2 loop mỗi lần; người dùng thật sau vài tháng sẽ có hàng chục.
+
+**H — SAI, sai cả hai vế.** `cluster-new-loop-despite-list` không hề khó: không
+model nào khớp bừa nó vào loop có sẵn. Và **cột "Khớp nhầm" bằng 0 với mọi model,
+trên toàn bộ 624 lệnh gọi** — ca hỏng mà tôi cho là dễ xảy ra nhất đã không xảy ra
+một lần nào. Câu "Prefer matching an existing loop over inventing a near-duplicate
+label" trong prompt **không** bị đọc quá tay.
+
+**I — SAI về cơ chế.** `cluster-near-duplicate-loops` đúng là fixture khó (đứng
+thứ ba ở bảng loopType), nhưng nó hỏng theo kiểu **bỏ sót** và **bịa**, không phải
+khớp nhầm. Dự đoán đúng chỗ đau, sai loại đau.
+
+**J — đúng.** `gpt-5-mini` dẫn đầu phân loại (100% loopType) nhưng lại là model
+**bịa id nhiều nhất** (2 lần). `gpt-5-nano` kém nhất trong ba model OpenAI về
+loopType (85%) lại gom cụm hoàn hảo. Hai kỹ năng thật sự tách rời nhau.
+
+### `resolveLoop` có đáng tồn tại không
+
+Có, nhưng vì lý do khác lý do nó được viết ra.
+
+Nó bắt được **0.6%** số lệnh gọi. Ai đọc con số đó rồi bảo "hiếm quá, bỏ đi" là
+đang nhìn nhầm cột: một tham chiếu loop hỏng không tự sửa được và không có UI nào
+để sửa, khác hẳn một loop trùng (gộp tay được). Chi phí của lớp phòng vệ là vài
+dòng, chi phí của việc thiếu nó là dữ liệu hỏng vĩnh viễn.
+
+Điều đáng chú ý hơn: **`resolveLoop` chưa từng phải xử lý ca khớp nhầm**, và nó
+cũng *không thể* — một id có thật nhưng sai loop thì nó không phân biệt được với
+một id đúng. Run 4 nói ca đó không xảy ra ở quy mô 2 loop; chưa nói gì về quy mô
+30 loop.
+
+### Nhãn của chính tôi đáng ngờ
+
+`cluster-label-case-variant` là fixture **khó thứ hai** toàn bảng (5/18 model trả
+lời được đã sai loopType) — và nó là fixture tôi vừa viết ở chính run này.
+
+Theo đúng luật đã ghi ở mục "Hạn chế của phép đo": *fixture nào bị nhiều model
+cùng sai thì nghi ngờ đầu tiên phải là nhãn của mình sai*. Transcript là "đọc 30
+trang, ghi lại ba ý chính rồi thử áp dụng vào code hôm sau", tôi gắn cả ba tiêu
+chí = true. Nhưng "thử áp dụng" **không phải là một phép đo kết quả** — không có
+bằng chứng nào về việc áp dụng đó có tác dụng hay không. `hasFeedbackSignal` nhiều
+khả năng phải là `false`, tức fixture này là DECAY chứ không phải GROWTH.
+
+**Cố ý chưa sửa.** Sửa nhãn là đổi `fixturesHash` lần nữa, và ghi lại chỗ nghi ngờ
+có giá trị hơn là lặng lẽ sửa cho bảng đẹp lên. Đây cũng là bằng chứng cho đúng
+cái mà mục hạn chế đã cảnh báo: nhãn do một người gắn, chưa ai đối chứng.
+
+### Những thứ ổn định qua cả run 3 và run 4
+
+`promptHash` giống hệt nhau, nên hai bảng phân loại **không** so được (fixture
+đổi) nhưng các lớp lỗi thì so được:
+
+- `gemini-2.5-flash-lite`: **26/26 ổn định**, 100% loopType, và vẫn ~5% lệnh gọi
+  trả JSON đứt giữa chừng (2/60 ở run 3, 4/78 ở run 4). Con số này giờ đã đủ nhất
+  quán để gọi là đặc tính của model, không phải nhiễu.
+- `gpt-oss-20b`: **vẫn đúng 1 lần** bị cắt ở 4096, và **vẫn** trả JSON array thay
+  vì object (7 lần → 10 lần). Lỗi lặp lại y hệt qua hai lượt chạy khác bộ fixture.
+- `qwen3.7-flash`: 78/78 lỗi 404. Đã đủ bằng chứng để bỏ khỏi `models.txt`.
+- `mistral-nemo`: 27 lỗi PROVIDER. Cột ổn định `18/20` — mẫu số nói thẳng ra rằng
+  sáu fixture không đủ dữ liệu để chấm.
+
+Và ước tính chi phí lần này **trúng**: dự đoán ~$0.25, thực tế $0.2521. Khác biệt
+so với lần trước không nằm ở kỹ năng ước tính mà ở chất lượng dữ liệu nền — run 3
+là bảng đầu tiên không có model nào bị bug của ta loại khỏi cuộc chơi.
+
 ---
 
 ## Hạn chế của chính phép đo
@@ -394,10 +503,10 @@ gì sẽ bị đọc quá tay, và những con số 100% ở trên rất dễ b�
   cột "Ổn định" đo trực tiếp. Hoá ra đây *không* phải nguồn nhiễu chính; bug của
   ta và nhà cung cấp bận mới là. Vẫn giữ 3 lượt vì đó chính là thứ chứng minh
   được điều đó.
-- **`activeLoops` luôn rỗng ở run 1–3.** Nghĩa là bước 4 của prompt — gom entry
-  vào loop đã có, trả `matchedLoopId` — **chưa được kiểm tra qua ba lượt chạy**,
-  mà đó lại đúng là chỗ model hay bịa id nhất và là lý do
-  `ClassifyWorker.resolveLoop` phải đối chiếu id với danh sách đã gửi. Run 4 đo.
+- ~~**`activeLoops` luôn rỗng**~~ — **run 4 đã đo**. Nhưng chỉ với **2 loop mỗi
+  lần gọi**, trong khi người dùng thật sau vài tháng sẽ có hàng chục. Run 4 cho
+  thấy model bịa id bằng cách bóp méo một danh sách có thật, nên tỉ lệ 0.6% là
+  con số **của quy mô 2 loop** và không ngoại suy lên được.
 - **Bảng không đo cái app thật sự làm sau khi model trả lời.** Điểm số chấm
   response thô; app còn chạy `resolveLoop`, `Loop.normalizeLabel`, và ép bất biến
   MAINTENANCE. Một model lệch ở chỗ mà lớp sau đỡ được sẽ bị bảng này phạt nặng
