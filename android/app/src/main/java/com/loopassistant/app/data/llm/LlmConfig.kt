@@ -62,10 +62,11 @@ data class LlmConfig(
 
     companion object {
         /**
-         * Trần token cho model chạy local phải rộng hơn nhiều so với Haiku: model
-         * reasoning tiêu phần lớn ngân sách cho chain-of-thought trước khi viết
-         * chữ đầu tiên của câu trả lời. Đo thực tế trên bonsai-27b: 1869/1976
-         * token là suy luận — đặt 512 thì `content` trả về rỗng.
+         * Trần token cho bất kỳ đích nào có thể là model reasoning — hiện là
+         * preset local và preset OpenRouter. Model reasoning tiêu phần lớn ngân
+         * sách cho chain-of-thought trước khi viết chữ đầu tiên của câu trả lời.
+         * Đo thực tế trên bonsai-27b: 1869/1976 token là suy luận — đặt 512 thì
+         * `content` trả về rỗng.
          */
         const val LOCAL_DEFAULT_MAX_TOKENS = 4096
 
@@ -123,7 +124,14 @@ data class LlmConfig(
             apiKey = apiKey,
             classifyModel = "google/gemini-2.5-flash-lite",
             summarizeModel = "deepseek/deepseek-chat-v3.1",
-            classifyMaxTokens = 1024,
+            // Rộng như preset local, và vì đúng lý do đó: OpenRouter route sang
+            // model reasoning được, mà chúng tiêu gần hết ngân sách token cho
+            // chain-of-thought trước khi viết chữ đầu tiên. Bake-off run 1 và
+            // run 2 đo được gpt-oss-20b và deepseek-v4-flash bị cắt ở đúng
+            // 1024/1025 token — giới hạn cấu hình, không phải giới hạn model.
+            // Đây là trần, không phải mức tiêu: model không reasoning vẫn dừng
+            // ở ~200 token nên chi phí thực tế không đổi.
+            classifyMaxTokens = LOCAL_DEFAULT_MAX_TOKENS,
             summarizeMaxTokens = 2048,
         )
 
