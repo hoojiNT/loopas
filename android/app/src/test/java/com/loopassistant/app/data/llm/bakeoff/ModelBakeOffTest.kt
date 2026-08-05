@@ -236,9 +236,9 @@ class ModelBakeOffTest {
         // nhầm một đợt rate-limit của mistral-nemo thành model kém đi.
         appendLine(
             "| Model | loopType | 3 tiêu chí | interventionLevel | Ổn định | Lỗi ta | Model hỏng | " +
-                "NCC bận | Độ trễ TV | Chi phí | /entry |",
+                "NCC bận | Độ trễ TV | Chi phí | /entry | /đáp án |",
         )
-        appendLine("|---|---|---|---|---|---|---|---|---|---|---|")
+        appendLine("|---|---|---|---|---|---|---|---|---|---|---|---|")
 
         results.filter { it.rows.isNotEmpty() }.forEach { result ->
             val scored = result.rows.filter { it.outcome.isSuccess }
@@ -247,7 +247,7 @@ class ModelBakeOffTest {
             val stability = result.stability()
 
             appendLine(
-                "| %s | %s | %s | %s | %s | %d | %d | %d | %.1fs | $%.4f | $%.5f |".format(
+                "| %s | %s | %s | %s | %s | %d | %d | %d | %.1fs | $%.4f | $%.5f | %s |".format(
                     result.model,
                     pct(scored.count { it.loopTypeMatches }, scored.size),
                     pct(scored.sumOf { it.criteriaMatches }, scored.size * 3),
@@ -264,6 +264,11 @@ class ModelBakeOffTest {
                     median(result.rows.map { it.latencyMs }) / 1000,
                     cost,
                     cost / result.rows.size,
+                    // Mẫu số là số lệnh gọi PARSE ĐƯỢC. Một model rẻ mà hay hỏng
+                    // JSON thì `ClassifyWorker` gọi lại, và tiền của những lần hỏng
+                    // đó hiện đang tàng hình trong cột `/entry` — đây là chỗ nó
+                    // hiện ra. Hai cột bằng nhau nghĩa là không hỏng lần nào.
+                    if (scored.isEmpty()) "—" else "$%.5f".format(cost / scored.size),
                 ),
             )
         }
@@ -273,6 +278,12 @@ class ModelBakeOffTest {
             "Cột lỗi: **Lỗi ta** = schema bị từ chối / bị cắt token → sửa code · " +
                 "**Model hỏng** = JSON không đọc được, từ chối, không có endpoint làm được → loại model · " +
                 "**NCC bận** = 429/5xx/timeout → chạy lại.",
+        )
+        appendLine()
+        appendLine(
+            "Cột giá: **/entry** = chi phí mỗi lệnh gọi · **/đáp án** = chi phí mỗi câu trả lời " +
+                "dùng được, tức đã tính cả tiền trả cho những lần hỏng phải gọi lại. Khoảng cách " +
+                "giữa hai cột chính là thuế mà một model hay hỏng JSON bắt ta trả.",
         )
         appendLine()
         appendLine("Tổng đã tiêu trong lượt chạy này: **$%.4f**.".format(spentUsd))

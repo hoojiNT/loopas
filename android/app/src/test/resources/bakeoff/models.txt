@@ -7,9 +7,17 @@
 
 google/gemini-2.5-flash-lite      # $0.10 / $0.40 — mặc định của preset OpenRouter
 openai/gpt-5-nano                 # $0.05 / $0.40
-qwen/qwen3.7-flash                # $0.03 / $0.13 — rẻ nhất còn hỗ trợ structured output
 mistralai/mistral-nemo            # $0.019 / $0.030
 openai/gpt-oss-20b                # $0.03 / $0.13
 deepseek/deepseek-v4-flash        # $0.14 / $0.28
 meta-llama/llama-4-scout          # $0.10 / $0.30
 openai/gpt-5-mini                 # $0.25 / $2.00 — mốc "model khá" để biết trần ở đâu
+
+# Đã loại, giữ lại dòng để không ai thêm vào lần nữa:
+#
+# qwen/qwen3.7-flash              # $0.03 / $0.13 — rẻ nhất còn hỗ trợ structured
+#   output, trên giấy tờ. Thực tế 60/60 lỗi HTTP 404 ở run 3 và 78/78 ở run 4:
+#   "No endpoints found that can handle the requested parameters", tức không nhà
+#   cung cấp nào sau OpenRouter nhận nổi `json_schema` cho model này. Đây là lỗi
+#   lớp MODEL chứ không phải NCC bận — chạy lại vô ích, và mỗi lượt chạy nó ngốn
+#   một cột toàn dấu gạch làm bẩn bảng.
