@@ -179,6 +179,47 @@ và dấu đó nói thẳng ra điều ấy thay vì để người đọc tư�
 
 ---
 
+## Run 3 — dự đoán, viết trước khi chạy
+
+Mục này commit **trước** lượt chạy, có chủ đích: run 1 cho thấy dự đoán sai là
+thứ đáng giá nhất trong cả nhật ký, nhưng chỉ khi không sửa lại được sau khi đã
+biết kết quả. Lịch sử git là thứ chứng minh điều đó, không phải lời hứa.
+
+Đã sửa ba thứ kể từ run 2:
+
+1. `required` giờ liệt kê đủ 8 key, kể cả `interventionLevel` và `matchedLoopId`.
+2. `classifyMaxTokens` của preset OpenRouter: 1024 → 4096.
+3. Harness chạy **3 lượt** mỗi fixture, tách cột lỗi thành OURS / MODEL /
+   PROVIDER, độ trễ đổi sang trung vị thật, thêm cột "Ổn định".
+
+**`promptHash` đã đổi** vì sửa (1). Run 3 **không so được cột độ chính xác** với
+run 1 và run 2 — nó là baseline mới. Thứ so được qua ranh giới này chỉ là *lớp
+lỗi có biến mất hay không*, vì đó là câu hỏi về cơ chế chứ không phải về điểm số.
+`fixturesHash` giữ nguyên, nên đáp án không đổi.
+
+Dự đoán:
+
+- **A.** `gpt-5-nano` và `gpt-5-mini` từ 20/20 hỏng xuống **0 lỗi OURS**. Đây là
+  dự đoán tự tin nhất: lỗi 400 nói thẳng tên field còn thiếu.
+- **B.** `gpt-oss-20b` và `deepseek-v4-flash` hết `Truncated`. Kém chắc hơn A —
+  4096 là con số đo trên bonsai-27b, không phải trên hai model này. Sai theo kiểu
+  "vẫn bị cắt, chỉ ở mốc cao hơn" là hoàn toàn có thể.
+- **C.** `qwen3.7-flash` **vẫn 404** — không sửa gì cho nó, và `require_parameters`
+  từ chối route là hành vi đúng như thiết kế.
+- **D.** Không model nào đạt "Ổn định" tuyệt đối trên mọi fixture. Nếu có model
+  nào ổn định 20/20 thì chính dự đoán này sai, và đó là tin tốt.
+- **E.** Hai model OpenAI, sau khi hết lỗi schema, sẽ **không** đứng đầu bảng độ
+  chính xác — `gemini-2.5-flash-lite` giữ vị trí. Đây là dự đoán yếu nhất; nó ở
+  đây chính vì thế.
+
+Rủi ro đã nghĩ tới và có thể vẫn sai: thêm `interventionLevel` vào `required`
+buộc mọi model phải phát ra key đó kể cả khi `isMaintenance = true`. Nếu schema
+engine nào coi `enum` có `null` là mâu thuẫn với `required`, sẽ có model đang
+chạy tốt bỗng hỏng. Gemini nhận union bình thường ở run 1 và 2, nên khả năng
+thấp — nhưng đúng kiểu suy luận đã sai ở run 1.
+
+---
+
 ## Hạn chế của chính phép đo
 
 Mục này bắt buộc phải có. Một nhật ký tiến triển không nói rõ nó *không* đo được
