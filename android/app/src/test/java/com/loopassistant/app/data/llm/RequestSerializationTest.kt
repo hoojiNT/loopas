@@ -5,6 +5,7 @@ import com.loopassistant.app.data.llm.dto.ChatMessage
 import com.loopassistant.app.data.llm.dto.JsonSchemaSpec
 import com.loopassistant.app.data.llm.dto.ProviderPreferences
 import com.loopassistant.app.data.llm.dto.ResponseFormat
+import com.loopassistant.app.data.llm.prompt.classifyResponseJsonSchema
 import com.loopassistant.app.data.remote.dto.AnthropicMessage
 import com.loopassistant.app.data.remote.dto.AnthropicMessageRequest
 import com.loopassistant.app.data.remote.dto.AnthropicOutputConfig
@@ -12,6 +13,7 @@ import com.loopassistant.app.data.remote.dto.AnthropicOutputFormat
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
@@ -145,6 +147,22 @@ class RequestSerializationTest {
 
         val provider = json.parseToJsonElement(body).jsonObject.getValue("provider").jsonObject
         assertEquals("true", provider.getValue("require_parameters").jsonPrimitive.content)
+    }
+
+    @Test
+    fun `every schema property is required, nullable ones included`() {
+        val classifySchema = classifyResponseJsonSchema()
+        val properties = classifySchema.getValue("properties").jsonObject.keys
+        val required = classifySchema.getValue("required").jsonArray
+            .map { it.jsonPrimitive.content }
+            .toSet()
+
+        // `strict: true` của OpenAI từ chối NGUYÊN schema khi `required` thiếu bất
+        // kỳ key nào trong `properties`, không có ngoại lệ cho nullable. Bake-off
+        // run 1 và run 2 đo được gpt-5-nano và gpt-5-mini hỏng 20/20 vì đúng chỗ
+        // này — thêm một property mà quên khai vào `required` sẽ làm hỏng lại y
+        // hệt, và lần đó chỉ lộ ra khi tốn tiền chạy bake-off.
+        assertEquals(properties, required)
     }
 
     @Test

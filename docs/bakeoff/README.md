@@ -20,10 +20,25 @@ sau ghi đè mất phần diễn giải.
 
 ## Đọc bảng thế nào
 
-Cột đáng nhìn nhất **không phải** độ chính xác mà là **"Hỏng JSON"**. Nó là chỗ
+Cột đáng nhìn nhất **không phải** độ chính xác mà là **ba cột lỗi**. Chúng là chỗ
 lộ ra nhà cung cấp âm thầm tụt `json_schema` xuống `json_object`, model từ chối
 schema, hay response bị cắt vì trần token — những thứ làm app hỏng thật, trong khi
 lệch vài phần trăm độ chính xác thì không.
+
+Từ run 3 chúng tách làm ba, đặt tên theo **việc phải làm** chứ không theo ai có lỗi:
+
+| Cột | Nghĩa | Hành động |
+|---|---|---|
+| **Lỗi ta** | schema bị từ chối (400), bị cắt token | sửa code |
+| **Model hỏng** | JSON không đọc được, từ chối, 404 không endpoint nào nhận | bỏ model khỏi `models.txt` |
+| **NCC bận** | 429, 5xx, timeout | chạy lại, đừng kết luận gì |
+
+Gộp ba thứ này làm một là cách run 1 và run 2 đọc nhầm một đợt rate-limit của
+`mistral-nemo` thành model tệ đi, trong khi bug schema thật thì chìm lẫn vào giữa.
+
+Cột **"Ổn định"** đọc kèm mẫu số: `16/17` nghĩa là chỉ **17** fixture có đủ từ 2
+lượt trả lời được để chấm, ba fixture còn lại hỏng hết. Model hỏng nhiều thì mẫu
+số tự nhỏ đi, và đó là cảnh báo — không được đọc tử số như một tỉ lệ.
 
 `interventionLevel` để cột riêng chứ không gộp vào điểm chung: đó là phần chủ quan
 nhất của framework. Một model đọc đúng cấu trúc loop mà đoán lệch cấp can thiệp
@@ -110,18 +125,34 @@ giới hạn năng lực model.
 Cố ý **chưa sửa** ở run 1: sửa chung thì mất baseline, và không còn cách nào chứng
 minh bằng số là sửa đúng. Tick dần ở các run sau.
 
-- [ ] Thêm `interventionLevel` + `matchedLoopId` vào `required` của
-      `classifyResponseJsonSchema()` → kỳ vọng gpt-5-nano và gpt-5-mini từ 20/20
-      hỏng xuống 0/20.
-- [ ] Nâng `classifyMaxTokens` cho preset OpenRouter → kỳ vọng gpt-oss-20b và
-      deepseek-v4-flash hết bị cắt.
+- [x] Thêm `interventionLevel` + `matchedLoopId` vào `required` của
+      `classifyResponseJsonSchema()` — **run 3: đúng**, cả hai model OpenAI về 0 lỗi.
+- [x] Nâng `classifyMaxTokens` cho preset OpenRouter — **run 3: đúng một nửa**.
+      deepseek hết cắt hẳn; gpt-oss-20b còn 1/60 lần bị cắt, giờ ở mốc 4096.
 - [x] ~~Xem lại 5 fixture bị nhiều model cùng sai~~ — **không có fixture nào khó
       thật**; danh sách đó là artefact của lỗi đếm, xem đính chính bên trên.
-- [ ] Thêm fixture có `activeLoops` khác rỗng để kiểm được bước gom cụm loop.
-- [ ] Chạy lặp mỗi fixture nhiều lần rồi lấy trung vị — run 2 cho thấy một lượt
-      chạy đơn lẻ không đủ để kết luận.
-- [ ] Tách cột "Hỏng JSON" thành *lỗi của ta* (schema, trần token) và *nhiễu nhà
-      cung cấp* (429, 502) — hai thứ này đòi hai hành động hoàn toàn khác nhau.
+      Run 3 xác nhận lại: fixture tệ nhất chỉ 4/19.
+- [x] Thêm fixture có `activeLoops` khác rỗng để kiểm được bước gom cụm loop —
+      **run 4: gom cụm 98.6% đúng, 0 khớp nhầm, 0.6% bịa id**, và mọi lần bịa đều
+      xảy ra khi danh sách KHÔNG rỗng.
+- [ ] `calls.jsonl` chưa ghi lại `matchedLoopId` model trả về, nên khi nó bịa thì
+      không biết nó bịa ra *cái gì* — id méo, nhãn thay vì id, hay id của một
+      loop khác. Ba nguyên nhân đó cần ba cách sửa prompt khác nhau.
+- [ ] Đo lại gom cụm với danh sách **10–30 loop** thay vì 2. Run 4 cho thấy model
+      bịa bằng cách bóp méo danh sách có thật, nên rủi ro tăng theo số loop —
+      kết quả ở quy mô 2 loop không ngoại suy được.
+- [ ] Xem lại nhãn `cluster-label-case-variant`: `hasFeedbackSignal` nhiều khả
+      năng phải là `false`. Xem mục run 4.
+- [x] Chạy lặp mỗi fixture nhiều lần rồi lấy trung vị — **run 3 chạy 3 lượt**,
+      thêm cột "Ổn định". Kết quả: model **không** thất thường như run 2 gợi ý;
+      chênh lệch run 1 ↔ run 2 là do nhiễu nhà cung cấp và bug của ta.
+- [x] Tách cột "Hỏng JSON" thành *lỗi của ta* / *nhiễu nhà cung cấp* — làm ở run
+      3, và tách thành **ba** cột chứ không hai: thêm *model hỏng*, vì "loại
+      model" là hành động thứ ba khác hẳn hai hành động kia.
+- [ ] `gpt-oss-20b` trả JSON array thay vì object 7/60 lần — quyết định giữ hay
+      bỏ khỏi `models.txt`.
+- [ ] Bộ fixture 20 mẫu là ràng buộc lớn nhất còn lại. Mọi khoảng cách dưới 5%
+      ở bảng run 3 đều nằm trong sai số của một entry.
 
 ---
 
@@ -179,6 +210,283 @@ và dấu đó nói thẳng ra điều ấy thay vì để người đọc tư�
 
 ---
 
+## Run 3 — dự đoán, viết trước khi chạy
+
+Mục này commit **trước** lượt chạy, có chủ đích: run 1 cho thấy dự đoán sai là
+thứ đáng giá nhất trong cả nhật ký, nhưng chỉ khi không sửa lại được sau khi đã
+biết kết quả. Lịch sử git là thứ chứng minh điều đó, không phải lời hứa.
+
+Đã sửa ba thứ kể từ run 2:
+
+1. `required` giờ liệt kê đủ 8 key, kể cả `interventionLevel` và `matchedLoopId`.
+2. `classifyMaxTokens` của preset OpenRouter: 1024 → 4096.
+3. Harness chạy **3 lượt** mỗi fixture, tách cột lỗi thành OURS / MODEL /
+   PROVIDER, độ trễ đổi sang trung vị thật, thêm cột "Ổn định".
+
+**`promptHash` đã đổi** vì sửa (1). Run 3 **không so được cột độ chính xác** với
+run 1 và run 2 — nó là baseline mới. Thứ so được qua ranh giới này chỉ là *lớp
+lỗi có biến mất hay không*, vì đó là câu hỏi về cơ chế chứ không phải về điểm số.
+`fixturesHash` giữ nguyên, nên đáp án không đổi.
+
+Dự đoán:
+
+- **A.** `gpt-5-nano` và `gpt-5-mini` từ 20/20 hỏng xuống **0 lỗi OURS**. Đây là
+  dự đoán tự tin nhất: lỗi 400 nói thẳng tên field còn thiếu.
+- **B.** `gpt-oss-20b` và `deepseek-v4-flash` hết `Truncated`. Kém chắc hơn A —
+  4096 là con số đo trên bonsai-27b, không phải trên hai model này. Sai theo kiểu
+  "vẫn bị cắt, chỉ ở mốc cao hơn" là hoàn toàn có thể.
+- **C.** `qwen3.7-flash` **vẫn 404** — không sửa gì cho nó, và `require_parameters`
+  từ chối route là hành vi đúng như thiết kế.
+- **D.** Không model nào đạt "Ổn định" tuyệt đối trên mọi fixture. Nếu có model
+  nào ổn định 20/20 thì chính dự đoán này sai, và đó là tin tốt.
+- **E.** Hai model OpenAI, sau khi hết lỗi schema, sẽ **không** đứng đầu bảng độ
+  chính xác — `gemini-2.5-flash-lite` giữ vị trí. Đây là dự đoán yếu nhất; nó ở
+  đây chính vì thế.
+
+Rủi ro đã nghĩ tới và có thể vẫn sai: thêm `interventionLevel` vào `required`
+buộc mọi model phải phát ra key đó kể cả khi `isMaintenance = true`. Nếu schema
+engine nào coi `enum` có `null` là mâu thuẫn với `required`, sẽ có model đang
+chạy tốt bỗng hỏng. Gemini nhận union bình thường ở run 1 và 2, nên khả năng
+thấp — nhưng đúng kiểu suy luận đã sai ở run 1.
+
+## Run 3 — kết quả: hai bug chết hẳn, hai dự đoán chết theo (2026-08-05, `defe012`)
+
+[Bảng đầy đủ](runs/2026-08-05-r1785912282.md) · 8 model × 20 fixture × **3 lượt**
+= 480 lệnh gọi · **$0.1960** · `promptHash 67027833` · `fixturesHash 027dd8fb`
+
+| Model | loopType | 3 tiêu chí | Ổn định | Lỗi ta | Model hỏng | NCC bận | Độ trễ TV | /entry |
+|---|---|---|---|---|---|---|---|---|
+| **openai/gpt-5-mini** | **100%** | 88% | **20/20** | 0 | 0 | 0 | 9.2s | $0.00172 |
+| google/gemini-2.5-flash-lite | 98% | 87% | 19/20 | 0 | 2 | 0 | **1.1s** | **$0.00011** |
+| deepseek/deepseek-v4-flash | 98% | **92%** | 19/20 | 0 | 0 | 0 | 11.7s | $0.00019 |
+| openai/gpt-oss-20b | 98% | 90% | 17/18 | 1 | 7 | 0 | 10.8s | $0.00014 |
+| meta-llama/llama-4-scout | 96% | 93% | 18/20 | 0 | 6 | 0 | 1.7s | $0.00012 |
+| openai/gpt-5-nano | 92% | 88% | 17/20 | 0 | 0 | 0 | 22.4s | $0.00096 |
+| mistralai/mistral-nemo | 80% | 80% | 16/17 | 0 | 3 | 12 | 3.0s | $0.00002 |
+| qwen/qwen3.7-flash | — | — | — | 0 | 60 | 0 | 0.1s | — |
+
+### Chấm điểm năm dự đoán: hai đúng, một đúng một nửa, hai sai
+
+**A — đúng, và dứt khoát.** `gpt-5-nano` và `gpt-5-mini` đi từ 20/20 hỏng xuống
+**0 lỗi thuộc mọi lớp**, 60/60 lệnh gọi sạch cả hai. Bug schema đã chết hẳn.
+
+**B — đúng một nửa, sai đúng kiểu đã lường trước.** `deepseek-v4-flash` hết cắt
+hoàn toàn (0 lỗi). `gpt-oss-20b` thì **vẫn còn 1 lần bị cắt, giờ ở mốc 4096
+token** — tức là "vẫn bị cắt, chỉ ở mốc cao hơn", đúng cái khả năng đã ghi trong
+phần dự đoán. 1/60 so với 3/20 ở run 1 và 10/20 ở run 2, nên đây là cải thiện
+thật chứ không phải hoà.
+
+**C — đúng.** `qwen3.7-flash` vẫn 404 đủ 60/60. Giờ nó nằm ở cột **Model hỏng**
+chứ không phải NCC bận, và đó là phân loại đúng: chạy lại vô ích, hành động duy
+nhất còn lại là bỏ nó khỏi `models.txt`.
+
+**D — SAI.** `gpt-5-mini` ổn định **20/20**: cùng một `loopType` ở cả ba lượt,
+trên cả hai mươi fixture. Đúng như đã viết lúc dự đoán, dự đoán này sai là tin tốt.
+
+**E — SAI, và sai ở đúng chỗ đáng ngại nhất.** `gpt-5-mini` dẫn đầu loopType
+(100%) *và* ổn định tuyệt đối, còn `gemini-2.5-flash-lite` tụt xuống 98% và
+19/20. Suy luận ngầm phía sau E là "model rẻ đã đủ tốt rồi" — nó dựa trên hai
+lượt chạy mà hai model OpenAI **chưa từng trả lời được lần nào**. Loại một thí
+sinh ra khỏi cuộc thi vì lỗi của trọng tài rồi kết luận về thứ hạng: đó là dạng
+sai lầm mà cả run 1 lẫn run 2 đều đã mắc theo một kiểu khác nhau.
+
+### Phát hiện mới: giá của việc suy luận
+
+Cột đắt nhất không nằm trong bất kỳ dự đoán nào. Token trung bình mỗi lệnh gọi:
+
+| Model | vào | ra | trong đó suy luận | /entry |
+|---|---|---|---|---|
+| google/gemini-2.5-flash-lite | 690 | **103** | 0 | $0.00011 |
+| openai/gpt-5-mini | 801 | 762 | 612 | $0.00172 |
+| openai/gpt-5-nano | 801 | **2296** | **2167** | $0.00096 |
+| openai/gpt-oss-20b | 755 | 809 | 838 | $0.00014 |
+
+`gpt-5-nano` sinh **22 lần** nhiều token hơn Gemini cho cùng một câu hỏi, và
+94% số đó là chain-of-thought bị vứt đi. Nó vừa là model **kém chính xác nhất**
+trong ba model OpenAI (92%) vừa **chậm nhất bảng** (22.4s) — trả tiền cho suy
+luận mà không nhận lại được gì.
+
+Đây cũng là lời giải thích ngược cho bug thứ hai: trần 1024 token không phải "hơi
+chặt", nó chặn `gpt-5-nano` ở khoảng **một nửa** lượng token nó cần chỉ để nghĩ
+xong.
+
+**Và ước tính chi phí của chính lượt chạy này sai 6,5 lần.** Dự tính $0.03, thực
+tế **$0.1960**. Lý do đúng là thứ vừa sửa: run 1 và run 2 rẻ một phần vì ba model
+hỏng 20/20 nên gần như không tiêu gì. Sửa cho chúng chạy được thì chúng bắt đầu
+tính tiền — chi phí đo được ở lượt trước là **chi phí của một bảng có bug**, và
+đem nó đi ngoại suy là sai. Trần $0.50 đã làm đúng việc của nó: chặn tai nạn,
+không phải để tiết kiệm.
+
+### Cột "Ổn định" nói gì
+
+Không có model nào ổn định dưới 80%, và bốn model đạt 19–20/20. Điều này **không**
+xoá bỏ kết luận của run 2 — nó khoanh vùng lại: chênh lệch khổng lồ giữa run 1 và
+run 2 đến từ **nhiễu nhà cung cấp và bug của ta**, không phải từ việc model trả
+lời thất thường giữa các lần gọi.
+
+`mistral-nemo` là ca minh hoạ, giờ đọc được ngay từ bảng: 12 lỗi PROVIDER, cột ổn
+định `16/17` — mẫu số 17 chứ không phải 20 nói thẳng rằng ba fixture không đủ dữ
+liệu để chấm. Ở run 2 đúng hiện tượng này hiện ra thành "100% ba tiêu chí" và suýt
+bị đọc thành model tốt nhất bảng.
+
+### Chưa đổi model mặc định, và vì sao
+
+`gpt-5-mini` thắng ở bảng này, nhưng **giá gấp 15 lần** Gemini và khoảng cách là
+**đúng một entry** trên 20 fixture. `docs/bakeoff/README.md` đã tự cảnh báo chính
+xác tình huống này ở mục "Hạn chế của chính phép đo": một fixture sai kéo tụt 5%.
+
+Đổi mặc định vì một entry, dựa trên một lượt chạy, với bộ fixture mà chính ta đã
+ghi là quá nhỏ — đó là đúng cái sai lầm nhật ký này sinh ra để chặn. Điều kiện để
+đổi: một bộ fixture lớn hơn, hoặc `gpt-5-mini` giữ khoảng cách qua vài lượt nữa.
+
+Chi phí thật của Gemini vẫn là **$0.00011/entry**, xác nhận lần thứ ba (run 1,
+run 2, run 3, ba lượt chạy khác prompt nhau). Prompt caching có chạy: 29.344
+token đọc từ cache trên 480 lệnh gọi, gấp 5,6 lần run 2 — vì mỗi model chạy ba
+lượt liên tiếp nên cache của nó còn nóng.
+
+### Còn lại chưa xử lý
+
+- `gpt-oss-20b` trả về **JSON array thay vì object** 7 lần (`Element class
+  JsonArray is not a JsonObject`). Lỗi của model, không phải của ta.
+- `llama-4-scout` vẫn trả JSON cụt đầu (6 lần), y như hai run trước.
+- `gemini-2.5-flash-lite` có 2 lần response đứt giữa chừng. Không phải `Truncated`
+  (trần token còn xa), nên là stream bị cắt — 2/60 ≈ 3%, cùng cỡ với 1/20 ở run 2.
+  Chưa đủ để gọi là vấn đề, nhưng đáng đếm tiếp.
+- **Không có fixture nào khó thật**, xác nhận lại lần nữa: fixture tệ nhất là
+  `growth-call-mom` 4/19. Kết luận này giờ đã đứng vững qua ba lượt chạy.
+
+---
+
+## Run 4 — dự đoán, viết trước khi chạy
+
+Đổi **duy nhất** bộ fixture: 20 → 26, sáu fixture mới mang theo `activeLoops`.
+`promptHash` giữ nguyên `67027833`, `fixturesHash` đổi. Tức run 4 đổi *đáp án*
+chứ không đổi *câu hỏi*, nên cột phân loại của nó không so được với run 3 —
+nhưng bảng "Gom cụm loop" là bảng mới, không có gì để so.
+
+Bước 4 của prompt chưa từng được đo qua ba lượt chạy. Đây là lần đầu.
+
+- **F.** Bịa id sẽ **hiếm**, dưới 5% toàn bảng. Nếu đúng, `resolveLoop` là lớp
+  phòng vệ rẻ mà ít khi phải dùng — giá trị của nó nằm ở chỗ chặn một ca hiếm
+  nhưng hỏng nặng, không phải ở tần suất.
+- **G.** Trên 20 fixture cũ (`activeLoops` rỗng) tỉ lệ bịa gần như bằng 0: không
+  có danh sách nào thì cũng không có gì để bắt chước. Nếu **sai** — model trả về
+  id trong khi ta gửi `(none yet)` — thì đó là phát hiện nặng nhất của run 4.
+- **H.** `cluster-new-loop-despite-list` là fixture khó nhất, và hỏng theo kiểu
+  **khớp nhầm** chứ không phải bịa. Prompt có câu "Prefer matching an existing
+  loop over inventing a near-duplicate label", và fixture này dựng ra đúng để hỏi
+  câu đó có bị đọc quá tay không.
+- **I.** `cluster-near-duplicate-loops` (chạy bộ vs tập gym) đứng thứ hai về độ
+  khó, cũng theo kiểu khớp nhầm.
+- **J.** Thứ hạng gom cụm **không** trùng thứ hạng phân loại. Đọc đúng cấu trúc
+  một loop và nhận ra hai entry cùng thuộc một loop là hai việc khác nhau.
+
+Ước tính: 26 × 8 × 3 = 624 lệnh gọi. Chi phí **~$0.25** — lần này ngoại suy từ
+run 3 chứ không từ bảng có bug, nên đáng tin hơn con số $0.03 đã sai 6,5 lần lần
+trước.
+
+## Run 4 — kết quả: gom cụm gần như không hỏng (2026-08-05, `fa24d28`)
+
+[Bảng đầy đủ](runs/2026-08-05-r1785917240.md) · 8 model × 26 fixture × 3 lượt =
+624 lệnh gọi · **$0.2521** · `promptHash 67027833` (**y hệt run 3**) ·
+`fixturesHash dad10a93`
+
+Trên **495 lệnh gọi trả lời được**:
+
+| Kết cục | Số lần | Tỉ lệ |
+|---|---|---|
+| Khớp đúng | 488 | **98.6%** |
+| Bỏ sót | 4 | 0.8% |
+| **Khớp nhầm** | **0** | **0%** |
+| Bịa id | 3 | 0.6% |
+
+| Model | Khớp đúng | Bỏ sót | Khớp nhầm | Bịa id |
+|---|---|---|---|---|
+| google/gemini-2.5-flash-lite | **100%** | 0 | 0 | 0 |
+| openai/gpt-5-nano | **100%** | 0 | 0 | 0 |
+| openai/gpt-oss-20b | **100%** | 0 | 0 | 0 |
+| deepseek/deepseek-v4-flash | **100%** | 0 | 0 | 0 |
+| meta-llama/llama-4-scout | 99% | 0 | 0 | 1 |
+| openai/gpt-5-mini | 97% | 0 | 0 | **2** |
+| mistralai/mistral-nemo | 92% | 4 | 0 | 0 |
+
+### Chấm điểm: hai đúng, một đúng rất mạnh, hai sai
+
+**F — đúng.** Bịa id 3/495 = **0.6%**, dưới ngưỡng 5% rất xa.
+
+**G — đúng, và đúng mạnh hơn dạng đã phát biểu.** Cả **ba** lần bịa đều xảy ra ở
+fixture **có** danh sách loop. Trên khoảng 360 lệnh gọi mà ta gửi `(none yet)`,
+**không model nào bịa ra một id nào**, một lần cũng không.
+
+Đây là một phát hiện về *cơ chế*, không chỉ về tần suất: model không bịa id từ hư
+không, nó **bóp méo một danh sách có thật**. Nghĩa là rủi ro tỉ lệ thuận với số
+loop đang hoạt động — sẽ tăng theo thời gian sử dụng, chứ không phải hằng số. Bộ
+fixture này chỉ gửi 2 loop mỗi lần; người dùng thật sau vài tháng sẽ có hàng chục.
+
+**H — SAI, sai cả hai vế.** `cluster-new-loop-despite-list` không hề khó: không
+model nào khớp bừa nó vào loop có sẵn. Và **cột "Khớp nhầm" bằng 0 với mọi model,
+trên toàn bộ 624 lệnh gọi** — ca hỏng mà tôi cho là dễ xảy ra nhất đã không xảy ra
+một lần nào. Câu "Prefer matching an existing loop over inventing a near-duplicate
+label" trong prompt **không** bị đọc quá tay.
+
+**I — SAI về cơ chế.** `cluster-near-duplicate-loops` đúng là fixture khó (đứng
+thứ ba ở bảng loopType), nhưng nó hỏng theo kiểu **bỏ sót** và **bịa**, không phải
+khớp nhầm. Dự đoán đúng chỗ đau, sai loại đau.
+
+**J — đúng.** `gpt-5-mini` dẫn đầu phân loại (100% loopType) nhưng lại là model
+**bịa id nhiều nhất** (2 lần). `gpt-5-nano` kém nhất trong ba model OpenAI về
+loopType (85%) lại gom cụm hoàn hảo. Hai kỹ năng thật sự tách rời nhau.
+
+### `resolveLoop` có đáng tồn tại không
+
+Có, nhưng vì lý do khác lý do nó được viết ra.
+
+Nó bắt được **0.6%** số lệnh gọi. Ai đọc con số đó rồi bảo "hiếm quá, bỏ đi" là
+đang nhìn nhầm cột: một tham chiếu loop hỏng không tự sửa được và không có UI nào
+để sửa, khác hẳn một loop trùng (gộp tay được). Chi phí của lớp phòng vệ là vài
+dòng, chi phí của việc thiếu nó là dữ liệu hỏng vĩnh viễn.
+
+Điều đáng chú ý hơn: **`resolveLoop` chưa từng phải xử lý ca khớp nhầm**, và nó
+cũng *không thể* — một id có thật nhưng sai loop thì nó không phân biệt được với
+một id đúng. Run 4 nói ca đó không xảy ra ở quy mô 2 loop; chưa nói gì về quy mô
+30 loop.
+
+### Nhãn của chính tôi đáng ngờ
+
+`cluster-label-case-variant` là fixture **khó thứ hai** toàn bảng (5/18 model trả
+lời được đã sai loopType) — và nó là fixture tôi vừa viết ở chính run này.
+
+Theo đúng luật đã ghi ở mục "Hạn chế của phép đo": *fixture nào bị nhiều model
+cùng sai thì nghi ngờ đầu tiên phải là nhãn của mình sai*. Transcript là "đọc 30
+trang, ghi lại ba ý chính rồi thử áp dụng vào code hôm sau", tôi gắn cả ba tiêu
+chí = true. Nhưng "thử áp dụng" **không phải là một phép đo kết quả** — không có
+bằng chứng nào về việc áp dụng đó có tác dụng hay không. `hasFeedbackSignal` nhiều
+khả năng phải là `false`, tức fixture này là DECAY chứ không phải GROWTH.
+
+**Cố ý chưa sửa.** Sửa nhãn là đổi `fixturesHash` lần nữa, và ghi lại chỗ nghi ngờ
+có giá trị hơn là lặng lẽ sửa cho bảng đẹp lên. Đây cũng là bằng chứng cho đúng
+cái mà mục hạn chế đã cảnh báo: nhãn do một người gắn, chưa ai đối chứng.
+
+### Những thứ ổn định qua cả run 3 và run 4
+
+`promptHash` giống hệt nhau, nên hai bảng phân loại **không** so được (fixture
+đổi) nhưng các lớp lỗi thì so được:
+
+- `gemini-2.5-flash-lite`: **26/26 ổn định**, 100% loopType, và vẫn ~5% lệnh gọi
+  trả JSON đứt giữa chừng (2/60 ở run 3, 4/78 ở run 4). Con số này giờ đã đủ nhất
+  quán để gọi là đặc tính của model, không phải nhiễu.
+- `gpt-oss-20b`: **vẫn đúng 1 lần** bị cắt ở 4096, và **vẫn** trả JSON array thay
+  vì object (7 lần → 10 lần). Lỗi lặp lại y hệt qua hai lượt chạy khác bộ fixture.
+- `qwen3.7-flash`: 78/78 lỗi 404. Đã đủ bằng chứng để bỏ khỏi `models.txt`.
+- `mistral-nemo`: 27 lỗi PROVIDER. Cột ổn định `18/20` — mẫu số nói thẳng ra rằng
+  sáu fixture không đủ dữ liệu để chấm.
+
+Và ước tính chi phí lần này **trúng**: dự đoán ~$0.25, thực tế $0.2521. Khác biệt
+so với lần trước không nằm ở kỹ năng ước tính mà ở chất lượng dữ liệu nền — run 3
+là bảng đầu tiên không có model nào bị bug của ta loại khỏi cuộc chơi.
+
+---
+
 ## Hạn chế của chính phép đo
 
 Mục này bắt buộc phải có. Một nhật ký tiến triển không nói rõ nó *không* đo được
@@ -191,14 +499,18 @@ gì sẽ bị đọc quá tay, và những con số 100% ở trên rất dễ b�
   sai thì nghi ngờ đầu tiên phải là *nhãn của mình sai hoặc prompt mơ hồ*, chứ
   không phải nhiều model cùng kém. Nhưng xem cảnh báo ngay dưới đây trước khi tin
   bảng xếp hạng đó.
-- **Mỗi fixture chỉ gọi một lần**, nhiệt độ mặc định — không đo được độ ổn định
-  giữa các lần gọi. Run 1 và run 2 chạy trên **cùng prompt, cùng nhãn**, mà
-  `gemini-2.5-flash-lite` ra 0/20 hỏng + 88% tiêu chí ở lần đầu, 1/20 hỏng + 95%
-  ở lần sau. Một model "100%" hoàn toàn có thể chỉ đang may.
-- **`activeLoops` luôn rỗng.** Nghĩa là bước 4 của prompt — gom entry vào loop đã
-  có, trả `matchedLoopId` — **hoàn toàn chưa được kiểm tra**, mà đó lại đúng là chỗ
-  model hay bịa id nhất và là lý do `ClassifyWorker.resolveLoop` phải đối chiếu id
-  với danh sách đã gửi.
+- ~~**Mỗi fixture chỉ gọi một lần**~~ — **đã sửa ở run 3**: 3 lượt mỗi fixture,
+  cột "Ổn định" đo trực tiếp. Hoá ra đây *không* phải nguồn nhiễu chính; bug của
+  ta và nhà cung cấp bận mới là. Vẫn giữ 3 lượt vì đó chính là thứ chứng minh
+  được điều đó.
+- ~~**`activeLoops` luôn rỗng**~~ — **run 4 đã đo**. Nhưng chỉ với **2 loop mỗi
+  lần gọi**, trong khi người dùng thật sau vài tháng sẽ có hàng chục. Run 4 cho
+  thấy model bịa id bằng cách bóp méo một danh sách có thật, nên tỉ lệ 0.6% là
+  con số **của quy mô 2 loop** và không ngoại suy lên được.
+- **Bảng không đo cái app thật sự làm sau khi model trả lời.** Điểm số chấm
+  response thô; app còn chạy `resolveLoop`, `Loop.normalizeLabel`, và ép bất biến
+  MAINTENANCE. Một model lệch ở chỗ mà lớp sau đỡ được sẽ bị bảng này phạt nặng
+  hơn thực tế.
 - **Chi phí đọc từ `usage.cost` của OpenRouter**, chỉ đúng cho OpenRouter. Anthropic
   và server local không báo giá.
 - **Bảng không phạt việc phải thử lại.** Một model rẻ nhưng hay hỏng JSON sẽ tốn

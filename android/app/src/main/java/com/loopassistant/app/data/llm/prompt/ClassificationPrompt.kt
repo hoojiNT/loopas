@@ -115,6 +115,12 @@ fun classifyResponseJsonSchema(): JsonObject = buildJsonObject {
             put("maxLength", 280)
         })
     })
+    // MỌI property phải có mặt ở đây, kể cả hai key nullable. `strict: true` của
+    // OpenAI đòi `required` liệt kê đủ mọi key trong `properties`, không có ngoại
+    // lệ cho nullable — bake-off run 1 và run 2 đo được gpt-5-nano và gpt-5-mini
+    // hỏng 20/20 với đúng lỗi này. `required` chỉ đòi key *có mặt*; kiểu union
+    // ["string","null"] vẫn cho phép giá trị null, nên bỏ key ra ngoài chẳng đổi
+    // được gì ngoài việc làm hỏng cả một nhà cung cấp.
     put(
         "required",
         JsonArray(
@@ -123,7 +129,9 @@ fun classifyResponseJsonSchema(): JsonObject = buildJsonObject {
                 "stateRetained",
                 "hasFeedbackSignal",
                 "adjustsBasedOnFeedback",
+                "interventionLevel",
                 "loopLabel",
+                "matchedLoopId",
                 "summary",
             ).map { JsonPrimitive(it) },
         ),

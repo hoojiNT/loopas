@@ -4,6 +4,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import retrofit2.HttpException
@@ -50,7 +51,19 @@ class LlmErrorMappingTest {
 
             assertTrue("HTTP $code", mapped is LlmException.Transport)
             assertFalse("HTTP $code", mapped.isTerminal)
+            // Mã HTTP phải sống sót thành field: bake-off phân biệt "schema của ta
+            // sai" (400) với "nhà cung cấp đang bận" (429/5xx), và hai thứ đó đòi
+            // hai hành động khác hẳn nhau. Đọc mã từ message là đọc chuỗi UI.
+            assertEquals("HTTP $code", code, (mapped as LlmException.Transport).status)
         }
+    }
+
+    @Test
+    fun `lỗi tầng dưới không có mã HTTP nào để giữ`() {
+        // null chứ không phải 0: "không có response" khác "server trả về 0".
+        val mapped = IOException("timeout").toLlmException()
+
+        assertNull((mapped as LlmException.Transport).status)
     }
 
     @Test

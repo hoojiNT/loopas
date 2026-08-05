@@ -133,9 +133,11 @@ Sổ này là **cận dưới**, không phải hoá đơn: một response bị c
 
 #### Con số đo được (tháng 8/2026, OpenRouter)
 
-Một lần phân loại ≈ 700 token vào + 200 token ra. Với `google/gemini-2.5-flash-lite` ($0.10 / $0.40 trên 1M token) ra khoảng **$0.00018 một entry** — tức $10 credit đủ cho cỡ **55.000 lần phân loại**. Một bản review tuần (≈3.000 vào / 800 ra trên `deepseek/deepseek-chat-v3.1`) khoảng $0.0015.
+Đo thật trên 480 lệnh gọi ở bake-off run 3: `google/gemini-2.5-flash-lite` dùng trung bình **690 token vào + 103 token ra**, thành **$0.00011 một entry** — tức $10 credit đủ cho khoảng **90.000 lần phân loại**. Con số $0.00018 ghi ở đây trước kia là ước tính từ bảng giá với 200 token ra; thực tế response ngắn hơn thế một nửa, và prompt caching ăn thêm vào phần input. Đã xác nhận qua ba lượt chạy độc lập. Một bản review tuần (≈3.000 vào / 800 ra trên `deepseek/deepseek-chat-v3.1`) khoảng $0.0015, chưa đo.
 
-Kết luận thực tế cho quy mô cá nhân: **chi phí không phải ràng buộc.** Bốn cơ chế ở trên vẫn đúng khi scale lên nhiều người dùng, nhưng với một người dùng thì thứ khan hiếm là *dữ liệu có nhãn đúng* để biết model nào đọc đúng framework — chứ không phải credit. Đó là lý do có `ModelBakeOffTest`: nó replay một bộ transcript đã gắn nhãn tay qua nhiều model và in ra bảng độ chính xác / chi phí / độ trễ, chạy trên `src/test` và tự bỏ qua khi không có `OPENROUTER_API_KEY` để CI không tốn xu nào. Cột đáng nhìn nhất của bảng đó không phải độ chính xác mà là **"hỏng JSON"** — nó là chỗ lộ ra nhà cung cấp nào âm thầm tụt xuống `json_object`.
+Cảnh báo đi kèm, vì nó suýt dẫn tới kết luận sai: **con số này chỉ đúng cho model không reasoning.** Cùng bộ fixture, `openai/gpt-5-nano` sinh trung bình 2.296 token ra, trong đó **2.167 là chain-of-thought bị vứt đi** — đắt gấp 9 lần và chậm gấp 20 lần mà độ chính xác lại thấp hơn. Chi phí một entry là thuộc tính của *model đang chọn*, không phải của tác vụ.
+
+Kết luận thực tế cho quy mô cá nhân: **chi phí không phải ràng buộc.** Bốn cơ chế ở trên vẫn đúng khi scale lên nhiều người dùng, nhưng với một người dùng thì thứ khan hiếm là *dữ liệu có nhãn đúng* để biết model nào đọc đúng framework — chứ không phải credit. Đó là lý do có `ModelBakeOffTest`: nó replay một bộ transcript đã gắn nhãn tay qua nhiều model và in ra bảng độ chính xác / chi phí / độ trễ, chạy trên `src/test` và tự bỏ qua khi không có `OPENROUTER_API_KEY` để CI không tốn xu nào. Cột đáng nhìn nhất của bảng đó không phải độ chính xác mà là **ba cột lỗi** — tách theo việc phải làm: *lỗi ta* (sửa code), *model hỏng* (bỏ model), *NCC bận* (chạy lại). Gộp chúng lại là cách hai lượt chạy đầu tiên đọc nhầm một đợt rate-limit thành model tệ đi.
 
 **Kết quả các lượt chạy nằm ở [`docs/bakeoff/README.md`](bakeoff/README.md)**, không phải ở `build/` — một nhật ký tiến triển mà `./gradlew clean` xoá được thì không phải nhật ký. Harness ghi thẳng vào `docs/bakeoff/`: `runs/*.md` là bảng số máy sinh, `calls.jsonl` là một dòng một lệnh gọi (kể cả lệnh gọi hỏng) để phân tích sau, còn `README.md` là phần diễn giải viết tay.
 
@@ -156,7 +158,7 @@ Lượt chạy đầu tiên (run 1, `684215c`) đã trả về đúng loại gi�
 
 | Quy mô | Chi phí ước tính/tháng | Ghi chú |
 |---|---|---|
-| Chỉ mình bạn dùng | gần 0 — vài nghìn đồng | Đo thật qua OpenRouter: ~$0.00018/entry, tức vài trăm entry một tháng chưa tới $0.05. Workers free tier đủ dùng |
+| Chỉ mình bạn dùng | gần 0 — vài nghìn đồng | Đo thật qua OpenRouter: ~$0.00011/entry, tức vài trăm entry một tháng chưa tới $0.05. Workers free tier đủ dùng |
 | ~100 người dùng active | Vài trăm nghìn đến 1-2 triệu đồng | D1/KV vẫn rẻ ở tier thấp, phần lớn chi phí là LLM |
 | ~10,000 người dùng | Cần đánh giá lại — đây là lúc cân nhắc thu phí hoặc giới hạn free tier | Ở quy mô này, chi phí LLM sẽ là phần chi phối, không phải hạ tầng |
 

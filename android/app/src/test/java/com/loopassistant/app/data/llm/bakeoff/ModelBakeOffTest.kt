@@ -2,6 +2,7 @@ package com.loopassistant.app.data.llm.bakeoff
 
 import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
 import com.loopassistant.app.data.llm.LlmConfig
+import com.loopassistant.app.data.llm.LlmException
 import com.loopassistant.app.data.llm.LlmProvider
 import com.loopassistant.app.data.llm.LlmResponse
 import com.loopassistant.app.data.llm.OpenAiCompatHttpApi
@@ -12,6 +13,8 @@ import com.loopassistant.app.data.llm.prompt.buildClassifyRequest
 import com.loopassistant.app.domain.loop.ClassificationOutcome
 import com.loopassistant.app.domain.loop.GrowthLoopCriteria
 import com.loopassistant.app.domain.loop.InterventionLevel
+import com.loopassistant.app.domain.loop.Loop
+import com.loopassistant.app.domain.loop.LoopStatus
 import com.loopassistant.app.domain.loop.LoopType
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.Serializable
@@ -78,6 +81,7 @@ class ModelBakeOffTest {
         assumeTrue("Bỏ qua: chưa đặt OPENROUTER_API_KEY", !apiKey.isNullOrBlank())
 
         val budgetUsd = System.getenv("BAKEOFF_BUDGET_USD")?.toDoubleOrNull() ?: DEFAULT_BUDGET_USD
+        val repeats = System.getenv("BAKEOFF_REPEATS")?.toIntOrNull()?.coerceAtLeast(1) ?: DEFAULT_REPEATS
         val fixtures = loadFixtures()
         val models = loadModels()
 
@@ -88,38 +92,55 @@ class ModelBakeOffTest {
         val identity = RunIdentity.of(fixtures.first().transcript)
 
         val before = runBlocking { readRemainingCredit(openRouter, baseConfig) }
-        println("== Bake-off ${fixtures.size} fixture × ${models.size} model, trần \$$budgetUsd ==")
+        println(
+            "== Bake-off ${fixtures.size} fixture × ${models.size} model × $repeats lượt, trần \$$budgetUsd ==",
+        )
         println("   $identity")
         before?.let { println("Credit còn trước khi chạy: \$%.4f".format(it)) }
 
         var spentUsd = 0.0
         val results = models.map { model ->
-            // Trần ngân sách kiểm ở ranh giới model chứ không giữa chừng: một
-            // bảng thiếu vài model vẫn đọc được, một model chạy dở thì con số
-            // độ chính xác của nó vô nghĩa mà lại trông như thật.
+            // Trần ngân sách kiểm ở ranh giới model VÀ ranh giới lượt lặp, không
+            // giữa chừng một lượt: một bảng thiếu vài model vẫn đọc được, một
+            // model chạy dở thì con số độ chính xác của nó vô nghĩa mà lại trông
+            // như thật.
             if (spentUsd >= budgetUsd) {
                 println("Dừng trước $model: đã tiêu \$%.4f, chạm trần \$%.4f".format(spentUsd, budgetUsd))
                 return@map ModelResult(model, emptyList())
             }
 
             val config = baseConfig.copy(classifyModel = model)
-            val rows = fixtures.map { fixture ->
-                var response: Result<LlmResponse>
-                val latency = measureTimeMillis {
-                    response = runBlocking {
-                        client.complete(buildClassifyRequest(fixture.transcript, emptyList()), config)
-                    }
+            val rows = mutableListOf<CallRow>()
+            for (repeat in 1..repeats) {
+                if (spentUsd >= budgetUsd) {
+                    println("  Dừng $model sau lượt ${repeat - 1}/$repeats: chạm trần ngân sách")
+                    break
                 }
-                val outcome = response.mapCatching { parseClassificationResponse(json, it).getOrThrow() }
-                spentUsd += response.getOrNull()?.usage?.costUsd ?: 0.0
-                CallRow(fixture, outcome, response.getOrNull(), latency)
+                // Lặp theo LƯỢT chứ không theo fixture: gọi cùng một prompt ba lần
+                // liên tiếp thì có nhà cung cấp trả lại đúng response đã cache, và
+                // cột "Ổn định" sẽ đo cache của họ thay vì đo model.
+                fixtures.forEach { fixture ->
+                    var response: Result<LlmResponse>
+                    val latency = measureTimeMillis {
+                        response = runBlocking {
+                            val request = buildClassifyRequest(
+                                fixture.transcript,
+                                fixture.activeLoops.map { it.toLoop() },
+                            )
+                            client.complete(request, config)
+                        }
+                    }
+                    val outcome = response.mapCatching { parseClassificationResponse(json, it).getOrThrow() }
+                    spentUsd += response.getOrNull()?.usage?.costUsd ?: 0.0
+                    rows += CallRow(fixture, repeat, outcome, response.getOrNull(), latency)
+                }
             }
             println("  $model xong — tổng đã tiêu \$%.4f".format(spentUsd))
             ModelResult(model, rows)
         }
 
         val after = runBlocking { readRemainingCredit(openRouter, baseConfig) }
-        val report = buildReport(results, identity, fixtures.size, spentUsd, before, after)
+        val report = buildReport(results, identity, fixtures.size, repeats, spentUsd, before, after)
         println(report)
         writeReport(report, identity)
         appendCallLog(results, identity)
@@ -160,7 +181,28 @@ class ModelBakeOffTest {
                     InterventionLevel.entries.any { it.name == level },
                 )
             }
+
+            val loopIds = fixture.activeLoops.map { it.id }
+            assertEquals("${fixture.id}: id loop bị trùng", loopIds.size, loopIds.toSet().size)
+
+            // Không có assert này thì một đáp án gõ sai sẽ chấm CẢ BẢNG model là
+            // "bịa id" trong khi lỗi nằm ở nhãn của mình — đúng kiểu ngộ nhận mà
+            // bảng "fixture khó nhất" của run 1 đã mắc một lần rồi.
+            fixture.expected.matchedLoopId?.let { expected ->
+                assertTrue(
+                    "${fixture.id}: đáp án matchedLoopId '$expected' không có trong activeLoops",
+                    expected in loopIds,
+                )
+            }
         }
+
+        // Bước 4 của prompt chỉ được đo khi có fixture mang theo loop. Run 1 và run
+        // 2 chạy với activeLoops rỗng toàn bộ, nên phần model hay bịa id nhất lại
+        // là phần chưa từng có một con số nào — chốt lại để không tụt về như cũ.
+        assertTrue(
+            "Cần ít nhất một fixture có activeLoops, nếu không bước gom cụm hoàn toàn không được đo",
+            fixtures.any { it.activeLoops.isNotEmpty() },
+        )
 
         assertTrue("models.txt không có model nào", loadModels().isNotEmpty())
     }
@@ -171,13 +213,14 @@ class ModelBakeOffTest {
         results: List<ModelResult>,
         identity: RunIdentity,
         fixtureCount: Int,
+        repeats: Int,
         spentUsd: Double,
         creditBefore: Double?,
         creditAfter: Double?,
     ): String = buildString {
         appendLine("# Bake-off phân loại loop — run ${identity.runId}")
         appendLine()
-        appendLine("Chạy lúc ${identity.runAt} trên $fixtureCount fixture.")
+        appendLine("Chạy lúc ${identity.runAt} trên $fixtureCount fixture, mỗi fixture $repeats lượt.")
         appendLine()
         // Khối này quyết định bảng dưới có so được với run trước hay không. Hai
         // run khác promptHash hoặc fixturesHash là đang đo hai thứ khác nhau —
@@ -188,23 +231,37 @@ class ModelBakeOffTest {
         appendLine("| promptHash | `${identity.promptHash}` |")
         appendLine("| fixturesHash | `${identity.fixturesHash}` |")
         appendLine()
-        appendLine("| Model | loopType | 3 tiêu chí | interventionLevel | Hỏng JSON | Độ trễ TB | Chi phí | /entry |")
-        appendLine("|---|---|---|---|---|---|---|---|")
+        // Ba cột lỗi chứ không một, vì ba nhóm đòi ba hành động khác hẳn nhau —
+        // xem [ErrorClass]. Gộp làm một cột "Hỏng JSON" là cách run 1 và run 2 đọc
+        // nhầm một đợt rate-limit của mistral-nemo thành model kém đi.
+        appendLine(
+            "| Model | loopType | 3 tiêu chí | interventionLevel | Ổn định | Lỗi ta | Model hỏng | " +
+                "NCC bận | Độ trễ TV | Chi phí | /entry |",
+        )
+        appendLine("|---|---|---|---|---|---|---|---|---|---|---|")
 
         results.filter { it.rows.isNotEmpty() }.forEach { result ->
             val scored = result.rows.filter { it.outcome.isSuccess }
-            val broken = result.rows.size - scored.size
+            val errors = result.rows.mapNotNull { it.errorClass }.groupingBy { it }.eachCount()
             val cost = result.rows.sumOf { it.response?.usage?.costUsd ?: 0.0 }
+            val stability = result.stability()
 
             appendLine(
-                "| %s | %s | %s | %s | %d/%d | %.1fs | $%.4f | $%.5f |".format(
+                "| %s | %s | %s | %s | %s | %d | %d | %d | %.1fs | $%.4f | $%.5f |".format(
                     result.model,
                     pct(scored.count { it.loopTypeMatches }, scored.size),
                     pct(scored.sumOf { it.criteriaMatches }, scored.size * 3),
                     pct(scored.count { it.interventionMatches }, scored.size),
-                    broken,
-                    result.rows.size,
-                    result.rows.map { it.latencyMs }.average() / 1000,
+                    // Mẫu số là số fixture ĐO ĐƯỢC (có từ 2 lượt trả lời trở lên),
+                    // không phải tổng số fixture: một model hỏng gần hết mà "ổn
+                    // định 2/2" phải nhìn ra ngay là chưa đo được gì.
+                    if (stability.second == 0) "—" else "${stability.first}/${stability.second}",
+                    errors[ErrorClass.OURS] ?: 0,
+                    errors[ErrorClass.MODEL] ?: 0,
+                    errors[ErrorClass.PROVIDER] ?: 0,
+                    // Trung vị, không phải trung bình: một lần 60s vì provider treo
+                    // kéo lệch hẳn số trung bình của 60 lệnh gọi còn lại.
+                    median(result.rows.map { it.latencyMs }) / 1000,
                     cost,
                     cost / result.rows.size,
                 ),
@@ -212,10 +269,47 @@ class ModelBakeOffTest {
         }
 
         appendLine()
+        appendLine(
+            "Cột lỗi: **Lỗi ta** = schema bị từ chối / bị cắt token → sửa code · " +
+                "**Model hỏng** = JSON không đọc được, từ chối, không có endpoint làm được → loại model · " +
+                "**NCC bận** = 429/5xx/timeout → chạy lại.",
+        )
+        appendLine()
         appendLine("Tổng đã tiêu trong lượt chạy này: **$%.4f**.".format(spentUsd))
         if (creditBefore != null && creditAfter != null) {
             appendLine("Credit OpenRouter: \$%.4f → \$%.4f.".format(creditBefore, creditAfter))
         }
+
+        appendLine()
+        appendLine("## Gom cụm loop")
+        appendLine()
+        // Bảng riêng chứ không thêm cột vào bảng trên: đây là câu hỏi khác, với
+        // mẫu số khác. Bước 4 của prompt (gom entry vào loop đã có) là chỗ duy
+        // nhất trong toàn bộ đường phân loại mà model được phép tham chiếu tới
+        // dữ liệu có sẵn, và cũng là chỗ nó hay bịa nhất.
+        appendLine("| Model | Khớp đúng | Bỏ sót | Khớp nhầm | **Bịa id** |")
+        appendLine("|---|---|---|---|---|")
+        results.filter { it.rows.isNotEmpty() }.forEach { result ->
+            val cluster = result.rows.mapNotNull { it.clusterOutcome }
+            val counts = cluster.groupingBy { it }.eachCount()
+            appendLine(
+                "| %s | %s | %d | %d | %d |".format(
+                    result.model,
+                    pct(counts[ClusterOutcome.CORRECT] ?: 0, cluster.size),
+                    counts[ClusterOutcome.MISSED] ?: 0,
+                    counts[ClusterOutcome.WRONG_MATCH] ?: 0,
+                    counts[ClusterOutcome.INVENTED] ?: 0,
+                ),
+            )
+        }
+        appendLine()
+        appendLine(
+            "**Bịa id** = trả về một id KHÔNG nằm trong danh sách vừa gửi. Đây là thứ " +
+                "`ClassifyWorker.resolveLoop` sinh ra để chống; cột này là con số đầu tiên nói " +
+                "lớp phòng vệ đó có cần thật hay không. **Bỏ sót** = trả null trong khi lẽ ra " +
+                "phải khớp, hậu quả là một loop trùng. **Khớp nhầm** = khớp vào loop khác, " +
+                "hậu quả nặng hơn vì làm bẩn `LoopHealth` của cả hai loop.",
+        )
 
         appendLine()
         appendLine("## Fixture khiến nhiều model sai nhất")
@@ -249,15 +343,40 @@ class ModelBakeOffTest {
         appendLine()
         appendLine("## Lỗi thô")
         appendLine()
-        results.flatMap { r -> r.rows.mapNotNull { row -> row.outcome.exceptionOrNull()?.let { r.model to it } } }
-            .groupBy({ it.first }, { it.second.message })
-            .forEach { (model, messages) ->
-                appendLine("- **$model**: ${messages.distinct().joinToString("; ")}")
+        // Gắn nhãn nhóm vào từng message: cùng một model thường hỏng theo nhiều
+        // kiểu cùng lúc (gpt-oss-20b ở run 2 vừa bị cắt token vừa trả JSON sai
+        // hình dạng), và nhìn con số ở bảng trên thì không biết dòng nào là dòng nào.
+        results.forEach { result ->
+            val byClass = result.rows
+                .mapNotNull { row -> row.outcome.exceptionOrNull()?.let { row.errorClass to it.message } }
+                .groupBy({ it.first }, { it.second })
+            if (byClass.isEmpty()) return@forEach
+
+            appendLine("- **${result.model}**")
+            byClass.forEach { (errorClass, messages) ->
+                appendLine("  - `$errorClass` (${messages.size}): ${messages.distinct().joinToString("; ")}")
             }
+        }
     }
 
     private fun pct(hits: Int, total: Int): String =
         if (total == 0) "—" else "%.0f%%".format(hits * 100.0 / total)
+
+    /**
+     * Trung vị thật. `docs/analytics.md` §2 mục 6 đã bắt được đúng lỗi gọi trung
+     * bình là "median" ở `LlmCallDao` — đừng lặp lại nó ở đây, nhất là với độ trễ
+     * vốn có đuôi rất dài.
+     */
+    private fun median(values: List<Long>): Double {
+        if (values.isEmpty()) return 0.0
+        val sorted = values.sorted()
+        val mid = sorted.size / 2
+        return if (sorted.size % 2 == 1) {
+            sorted[mid].toDouble()
+        } else {
+            (sorted[mid - 1] + sorted[mid]) / 2.0
+        }
+    }
 
     private fun writeReport(report: String, identity: RunIdentity) {
         val dir = File(outputDir(), "runs").apply { mkdirs() }
@@ -292,6 +411,7 @@ class ModelBakeOffTest {
                         provider = LlmProvider.OPENROUTER.name,
                         model = result.model,
                         fixtureId = row.fixture.id,
+                        repeat = row.repeat,
                         costUsd = row.response?.usage?.costUsd,
                         inputTokens = row.response?.usage?.inputTokens,
                         outputTokens = row.response?.usage?.outputTokens,
@@ -301,7 +421,9 @@ class ModelBakeOffTest {
                         loopTypeCorrect = row.outcome.getOrNull()?.let { row.loopTypeMatches },
                         criteriaCorrect = row.outcome.getOrNull()?.let { row.criteriaMatches },
                         interventionCorrect = row.outcome.getOrNull()?.let { row.interventionMatches },
+                        cluster = row.clusterOutcome?.name,
                         error = row.outcome.exceptionOrNull()?.message?.take(300),
+                        errorClass = row.errorClass?.name,
                     ),
                 )
             }
@@ -371,6 +493,17 @@ class ModelBakeOffTest {
          * tiết kiệm.
          */
         const val DEFAULT_BUDGET_USD = 0.50
+
+        /**
+         * Kết luận số một của run 2: *không kết luận gì từ một lượt chạy*. Cùng
+         * prompt, cùng nhãn, mà `gemini-2.5-flash-lite` ra 0/20 hỏng + 88% tiêu chí
+         * ở run 1, rồi 1/20 hỏng + 95% ở run 2.
+         *
+         * Ba là mức tối thiểu để phân biệt "ổn định" với "may": hai lượt trùng nhau
+         * vẫn có thể là trùng hợp, ba lượt thì bắt đầu nói được điều gì đó. Cả bảng
+         * chạy ba lượt vẫn chỉ khoảng $0.03.
+         */
+        const val DEFAULT_REPEATS = 3
     }
 }
 
@@ -449,6 +582,8 @@ private data class CallLogLine(
     val provider: String,
     val model: String,
     val fixtureId: String,
+    /** Lượt thứ mấy của cùng fixture+model. Dòng ghi trước khi có repeats thiếu key này. */
+    val repeat: Int,
     val costUsd: Double?,
     val inputTokens: Int?,
     val outputTokens: Int?,
@@ -459,7 +594,11 @@ private data class CallLogLine(
     val loopTypeCorrect: Boolean?,
     val criteriaCorrect: Int?,
     val interventionCorrect: Boolean?,
+    /** CORRECT / MISSED / WRONG_MATCH / INVENTED, null khi lệnh gọi hỏng. */
+    val cluster: String?,
     val error: String?,
+    /** OURS / MODEL / PROVIDER, null khi lệnh gọi thành công — xem [ErrorClass]. */
+    val errorClass: String?,
 )
 
 @Serializable
@@ -468,8 +607,40 @@ data class BakeOffFixture(
     val transcript: String,
     /** Vì sao nhãn dưới đây là đúng — để người sửa nhãn sau này không phải đoán */
     val note: String = "",
+    /**
+     * Loop "đã có" gửi kèm entry này, đúng như app gửi ở bước 4 của prompt.
+     *
+     * Mặc định rỗng nên 20 fixture đầu tiên không phải sửa — và với chúng, danh
+     * sách rỗng biến mọi `matchedLoopId` khác null thành id bịa, tức là chúng
+     * cũng đang đo bước gom cụm mà không tốn thêm gì.
+     */
+    val activeLoops: List<FixtureLoop> = emptyList(),
     val expected: ExpectedVerdict,
 )
+
+@Serializable
+data class FixtureLoop(val id: String, val label: String) {
+    /** `createdAt` không đi vào prompt (chỉ `[id] label` đi), nên giá trị nào cũng được. */
+    fun toLoop(): Loop = Loop(
+        id = id,
+        label = label,
+        createdAt = Instant.EPOCH,
+        status = LoopStatus.ACTIVE,
+    )
+}
+
+/**
+ * Bốn kết cục của bước gom cụm, và chúng KHÔNG cùng mức độ tệ.
+ *
+ * [INVENTED] là cột đáng nhìn nhất: nó đo trực tiếp thứ mà
+ * `ClassifyWorker.resolveLoop` sinh ra để chống — một id không nằm trong danh
+ * sách vừa gửi đi. Cho tới trước lượt chạy này chưa có con số nào nói nó xảy ra
+ * thường xuyên tới mức nào, nên lớp phòng vệ đó được viết hoàn toàn theo linh cảm.
+ *
+ * [MISSED] chỉ tạo ra một loop trùng — người dùng gộp tay được. [WRONG_MATCH]
+ * tệ hơn: entry bị nhét vào nhầm loop và làm bẩn `LoopHealth` của cả hai.
+ */
+private enum class ClusterOutcome { CORRECT, MISSED, WRONG_MATCH, INVENTED }
 
 @Serializable
 data class ExpectedVerdict(
@@ -478,6 +649,8 @@ data class ExpectedVerdict(
     val hasFeedbackSignal: Boolean,
     val adjustsBasedOnFeedback: Boolean,
     val interventionLevel: String? = null,
+    /** null = phải tạo loop mới. Phải là một id có trong `activeLoops` của chính fixture. */
+    val matchedLoopId: String? = null,
 ) {
     /**
      * Suy ra loopType bằng đúng luật của domain thay vì ghi sẵn trong fixture:
@@ -492,14 +665,105 @@ data class ExpectedVerdict(
         }
 }
 
-private data class ModelResult(val model: String, val rows: List<CallRow>)
+/**
+ * Ba lớp lỗi, đặt tên theo VIỆC PHẢI LÀM chứ không theo ai có lỗi — vì đó mới là
+ * thứ bảng kết quả cần trả lời.
+ *
+ * Run 1 và run 2 gộp cả ba vào một cột "Hỏng JSON", và hậu quả đã đo được: một
+ * đợt rate-limit upstream của `mistral-nemo` (16/20 hỏng) trông y hệt một model
+ * tệ đi, trong khi bug schema thật của ta thì chìm lẫn vào giữa.
+ *
+ * Cố tình KHÔNG dùng lại `LlmException.isTerminal`: đó là trục "worker có nên
+ * thử lại không", trục khác hẳn. `EmptyContent` thử lại được nhưng là model kém;
+ * `Truncated` không thử lại được nhưng là lỗi cấu hình của ta.
+ */
+private enum class ErrorClass {
+    /** Schema bị từ chối, response bị cắt, cấu hình sai → sửa code. */
+    OURS,
+
+    /** JSON không đọc được, model từ chối, không endpoint nào làm được → loại model. */
+    MODEL,
+
+    /** 429, 5xx, mạng đứt → chạy lại, đừng kết luận gì. */
+    PROVIDER,
+}
+
+private fun classifyError(error: Throwable): ErrorClass = when (error) {
+    // Bị cắt token là trần cấu hình của ta, không phải model kém — run 1 đã chứng
+    // minh: cả hai model bị cắt vẫn đạt 100% loopType trên phần chạy được.
+    is LlmException.Truncated,
+    is LlmException.Unauthorized,
+    is LlmException.OutOfCredit,
+    is LlmException.NotConfigured,
+    -> ErrorClass.OURS
+
+    is LlmException.Refused, is LlmException.EmptyContent -> ErrorClass.MODEL
+
+    is LlmException.Transport -> when (error.status) {
+        // 400 gần như luôn là schema của ta bị từ chối.
+        400 -> ErrorClass.OURS
+        // 404 của OpenRouter = "No endpoints found that can handle the requested
+        // parameters", tức `require_parameters` từ chối route. Chạy lại vô ích;
+        // hành động đúng là bỏ model khỏi models.txt.
+        404 -> ErrorClass.MODEL
+        // null = lỗi tầng dưới (mạng đứt, timeout) — cũng là thứ tự hết.
+        null -> ErrorClass.PROVIDER
+        else -> ErrorClass.PROVIDER
+    }
+
+    // Còn lại là SerializationException từ parseClassificationResponse: model trả
+    // JSON cụt hoặc thiếu key.
+    else -> ErrorClass.MODEL
+}
+
+private data class ModelResult(val model: String, val rows: List<CallRow>) {
+
+    /**
+     * (số fixture cho cùng một `loopType` ở mọi lượt, số fixture ĐO ĐƯỢC).
+     *
+     * "Đo được" là có từ hai lượt trả lời được trở lên. Một lượt duy nhất không
+     * nói gì về độ ổn định, và gộp nó vào tử số sẽ biến một model hỏng gần hết
+     * thành "ổn định 100%" — đúng kiểu ngộ nhận mà run 2 đã mắc.
+     */
+    fun stability(): Pair<Int, Int> {
+        val measurable = rows
+            .filter { it.outcome.isSuccess }
+            .groupBy { it.fixture.id }
+            .filterValues { it.size >= 2 }
+        val stable = measurable.count { (_, calls) ->
+            calls.map { it.outcome.getOrNull()?.classification?.loopType }.distinct().size == 1
+        }
+        return stable to measurable.size
+    }
+}
 
 private data class CallRow(
     val fixture: BakeOffFixture,
+    val repeat: Int,
     val outcome: Result<ClassificationOutcome>,
     val response: LlmResponse?,
     val latencyMs: Long,
 ) {
+    val errorClass: ErrorClass? get() = outcome.exceptionOrNull()?.let(::classifyError)
+
+    /** null khi lệnh gọi hỏng — chưa trả lời thì không phải là gom cụm sai. */
+    val clusterOutcome: ClusterOutcome?
+        get() {
+            val answered = outcome.getOrNull() ?: return null
+            val actual = answered.matchedLoopId
+            val expected = fixture.expected.matchedLoopId
+            val known = fixture.activeLoops.map { it.id }.toSet()
+            return when {
+                actual == null -> if (expected == null) ClusterOutcome.CORRECT else ClusterOutcome.MISSED
+                // Kiểm id có thật TRƯỚC khi so với đáp án: một id bịa trùng tình cờ
+                // với đáp án vẫn là bịa, và fixture nào cũng đảm bảo đáp án nằm
+                // trong activeLoops nên nhánh này không thể nuốt mất ca đúng.
+                actual !in known -> ClusterOutcome.INVENTED
+                actual == expected -> ClusterOutcome.CORRECT
+                else -> ClusterOutcome.WRONG_MATCH
+            }
+        }
+
     private val actual get() = outcome.getOrNull()?.classification
 
     val loopTypeMatches: Boolean get() = actual?.loopType == fixture.expected.loopType

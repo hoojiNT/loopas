@@ -134,7 +134,20 @@ sealed class LlmException(message: String, cause: Throwable? = null) : Exception
         "Tài khoản nhà cung cấp đã hết credit — nạp thêm rồi phân loại lại.",
     )
 
-    class Transport(message: String, cause: Throwable? = null) : LlmException(message, cause)
+    /**
+     * [status] là mã HTTP khi lỗi đến từ một response, null khi lỗi ở tầng dưới
+     * (mạng đứt, timeout, không phân giải được tên miền).
+     *
+     * Nó tách ra thành field vì message là một câu tiếng Việt gửi thẳng lên UI:
+     * ai cần biết 429 khác 400 chỗ nào — bake-off phân loại "lỗi của ta" với
+     * "nhà cung cấp bận" — mà không có field này thì buộc phải regex câu tiếng
+     * Việt đó, và câu chữ UI sẽ trở thành API mà không ai biết.
+     */
+    class Transport(
+        message: String,
+        cause: Throwable? = null,
+        val status: Int? = null,
+    ) : LlmException(message, cause)
 }
 
 /**

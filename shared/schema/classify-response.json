@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://loop-assistant/schema/classify-response.json",
   "title": "ClassifyResponse",
-  "description": "Structured output expected from the Claude classification call (POST /classify in Phase 2, or the direct Anthropic Messages call in Phase 1). Passed as output_config.format.schema in the Anthropic API request. The client derives loopType from isMaintenance + the three criteria via GrowthLoopCriteria.resolveLoopType() rather than trusting a loopType field directly from the model.",
+  "description": "Structured output expected from the Claude classification call (POST /classify in Phase 2, or the direct Anthropic Messages call in Phase 1). Passed as output_config.format.schema in the Anthropic API request. The client derives loopType from isMaintenance + the three criteria via GrowthLoopCriteria.resolveLoopType() rather than trusting a loopType field directly from the model. Every property is listed in 'required', nullable ones included: OpenAI strict mode rejects the whole schema otherwise (measured in bake-off runs 1 and 2 — gpt-5-nano and gpt-5-mini failed 20/20). Nullability is carried by the union type, not by absence from 'required'.",
   "type": "object",
   "properties": {
     "isMaintenance": {
@@ -46,7 +46,9 @@
     "stateRetained",
     "hasFeedbackSignal",
     "adjustsBasedOnFeedback",
+    "interventionLevel",
     "loopLabel",
+    "matchedLoopId",
     "summary"
   ],
   "additionalProperties": false

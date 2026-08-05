@@ -42,10 +42,10 @@ internal fun Throwable.toLlmException(): LlmException = when {
         402 -> LlmException.OutOfCredit()
         // 400 hay là schema bị nhà cung cấp từ chối. Giữ nguyên body vì đó là chỗ
         // duy nhất nói *field nào* sai — message của Retrofit chỉ có "Bad Request".
-        400 -> LlmException.Transport("Yêu cầu không hợp lệ: ${errorBodySnippet()}", this)
+        400 -> LlmException.Transport("Yêu cầu không hợp lệ: ${errorBodySnippet()}", this, code())
         // 429 (rate limit) và 5xx (model sập, không provider nào nhận) đều là tạm
         // thời — đúng chỗ backoff của WorkManager phát huy tác dụng.
-        else -> LlmException.Transport("HTTP ${code()}: ${errorBodySnippet()}", this)
+        else -> LlmException.Transport("HTTP ${code()}: ${errorBodySnippet()}", this, code())
     }
 
     else -> LlmException.Transport(message ?: "Gọi LLM thất bại", this)
