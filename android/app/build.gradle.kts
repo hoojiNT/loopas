@@ -57,14 +57,24 @@ ksp {
 }
 
 /**
- * Đưa key OpenRouter từ `local.properties` (đã gitignored) vào môi trường của
- * test, để `ModelBakeOffTest` chạy được mà không phải `export` bằng tay mỗi
- * shell mới. Biến môi trường sẵn có vẫn thắng — CI đặt secret theo kiểu đó.
+ * Bake-off chỉ chạy khi được yêu cầu rõ ràng bằng `-Pbakeoff`:
  *
- * Không có key thì không đặt gì cả, và bake-off tự bỏ qua: `./gradlew build`
- * phải luôn chạy được mà không tốn tiền.
+ *     ./gradlew :app:testDebugUnitTest --tests '*ModelBakeOffTest' -Pbakeoff
+ *
+ * Bug đã xảy ra thật: phiên bản đầu chỉ cần thấy key trong `local.properties` là
+ * bơm vào mọi task Test. `./gradlew build` chạy cả testDebugUnitTest lẫn
+ * testReleaseUnitTest, nên nó gọi thật 320 lượt LLM và tiêu $0.026 trước khi bị
+ * ngắt. Cũng đúng cái bẫy đó với bất kỳ ai lỡ `export OPENROUTER_API_KEY` trong
+ * shell của mình.
+ *
+ * Nên điều kiện phải là *ý định*, không phải *sự sẵn có của key*. `bakeoff.enabled`
+ * đi kèm để harness từ chối chạy ngay cả khi biến môi trường vào được bằng đường
+ * khác — xem `ModelBakeOffTest`.
  */
 tasks.withType<Test>().configureEach {
+    if (!project.hasProperty("bakeoff")) return@configureEach
+
+    systemProperty("bakeoff.enabled", "true")
     (System.getenv("OPENROUTER_API_KEY") ?: localProperties.getProperty("OPENROUTER_API_KEY"))
         ?.takeIf { it.isNotBlank() }
         ?.let { environment("OPENROUTER_API_KEY", it) }

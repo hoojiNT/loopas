@@ -19,9 +19,18 @@ data class LlmSpendTotal(
     val totalCachedInputTokens: Int,
 )
 
-/** Chi tiêu tách theo model — để so "model rẻ hơn" với "model ít phải gọi lại hơn" */
+/**
+ * Chi tiêu tách theo *provider × model × task*, không phải chỉ theo model.
+ *
+ * Thiếu `provider` thì cùng một model chạy qua LM Studio (miễn phí, chậm) và qua
+ * OpenRouter gộp thành một dòng — con số vô nghĩa. Thiếu `task` thì không bao giờ
+ * trả lời được câu hỏi của mục 3.3: model tiering CLASSIFY/SUMMARIZE có đáng
+ * không, hay chỉ là phức tạp thừa.
+ */
 data class LlmSpendByModel(
+    val provider: String,
     val modelId: String,
+    val task: String,
     val callCount: Int,
     val totalCostUsd: Double?,
     val medianLatencyMs: Long,
@@ -50,12 +59,14 @@ interface LlmCallDao {
     // đáng. Tên cột giữ nguyên ý nghĩa "độ trễ tiêu biểu".
     @Query(
         """
-        SELECT modelId,
+        SELECT provider,
+               modelId,
+               task,
                COUNT(*) AS callCount,
                SUM(costUsd) AS totalCostUsd,
                CAST(AVG(latencyMs) AS INTEGER) AS medianLatencyMs
         FROM llm_calls
-        GROUP BY modelId
+        GROUP BY provider, modelId, task
         ORDER BY callCount DESC
         """,
     )

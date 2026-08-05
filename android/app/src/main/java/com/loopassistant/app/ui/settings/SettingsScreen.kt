@@ -270,7 +270,7 @@ private fun SpendSection(
 
         state.spendByModel.forEach { row ->
             Text(
-                "· ${row.modelId} — ${row.callCount} lệnh, " +
+                "· ${row.provider} · ${row.modelId} · ${row.task} — ${row.callCount} lệnh, " +
                     "${row.totalCostUsd?.formatUsd() ?: "—"}, ~${row.medianLatencyMs / 1000}s",
                 style = MaterialTheme.typography.bodySmall,
             )

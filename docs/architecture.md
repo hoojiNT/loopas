@@ -137,6 +137,12 @@ Một lần phân loại ≈ 700 token vào + 200 token ra. Với `google/gemini
 
 Kết luận thực tế cho quy mô cá nhân: **chi phí không phải ràng buộc.** Bốn cơ chế ở trên vẫn đúng khi scale lên nhiều người dùng, nhưng với một người dùng thì thứ khan hiếm là *dữ liệu có nhãn đúng* để biết model nào đọc đúng framework — chứ không phải credit. Đó là lý do có `ModelBakeOffTest`: nó replay một bộ transcript đã gắn nhãn tay qua nhiều model và in ra bảng độ chính xác / chi phí / độ trễ, chạy trên `src/test` và tự bỏ qua khi không có `OPENROUTER_API_KEY` để CI không tốn xu nào. Cột đáng nhìn nhất của bảng đó không phải độ chính xác mà là **"hỏng JSON"** — nó là chỗ lộ ra nhà cung cấp nào âm thầm tụt xuống `json_object`.
 
+**Kết quả các lượt chạy nằm ở [`docs/bakeoff/README.md`](bakeoff/README.md)**, không phải ở `build/` — một nhật ký tiến triển mà `./gradlew clean` xoá được thì không phải nhật ký. Harness ghi thẳng vào `docs/bakeoff/`: `runs/*.md` là bảng số máy sinh, `calls.jsonl` là một dòng một lệnh gọi (kể cả lệnh gọi hỏng) để phân tích sau, còn `README.md` là phần diễn giải viết tay.
+
+Mỗi lượt chạy mang ba dấu — `gitSha`, `promptHash`, `fixturesHash` — vì nếu không thì khi lượt sau khá hơn lượt trước, không cách nào biết là nhờ đổi model, nhờ sửa prompt hay nhờ sửa lại nhãn. Prompt và fixture hash riêng vì chúng làm mất tính so sánh theo hai kiểu khác nhau: prompt đổi là đổi *câu hỏi*, nhãn đổi là đổi *đáp án*.
+
+Lượt chạy đầu tiên (run 1, `684215c`) đã trả về đúng loại giá trị mong đợi: nó tìm ra một bug thật trong `classifyResponseJsonSchema()` (strict mode của OpenAI đòi **mọi** property nằm trong `required`, ta chỉ liệt kê 6/8 — hỏng 20/20 trên cả hai model OpenAI), xác nhận `require_parameters` chặn được kịch bản hỏng-im-lặng thật, và cho thấy `classifyMaxTokens = 1024` quá thấp cho model reasoning. Cũng ghi lại được một dự đoán sai: rủi ro cảnh báo trước khi chạy là kiểu union `["string","null"]` bị Gemini từ chối — thực tế Gemini nhận bình thường, thứ hỏng nằm ở chỗ hoàn toàn khác.
+
 ### 3.4 Data layer (Cloudflare)
 
 - **D1 (SQLite tại edge), pay-per-request** — dùng cho sync data cần truy vấn có cấu trúc (timeline theo user, filter theo ngày/loại loop). Vì D1 là SQLite thật, schema thiết kế gần giống hệt Room DB ở client — giảm mismatch giữa local schema và remote schema, dễ maintain hơn so với NoSQL kiểu DynamoDB.
