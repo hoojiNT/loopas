@@ -95,6 +95,16 @@ chạy đầu tiên đã bắt được nó thật.
 100% loopType trên phần chạy được, nên đây là giới hạn cấu hình chứ không phải
 giới hạn năng lực model.
 
+> **Đính chính sau run 2.** Mục "Fixture khiến nhiều model sai nhất" trong file
+> run 1 **không đáng tin** và kết luận rút ra từ nó ở đây đã sai. Bảng đó đếm gộp
+> *lệnh gọi hỏng* vào *trả lời sai*. Run 1 có ba model hỏng 20/20, nên **mọi**
+> fixture đều mặc định bị tính 3 lượt "sai" trước khi model nào kịp trả lời. Câu
+> "`maintenance-commute` bị 4/8 model không cho là MAINTENANCE, chắc prompt chưa
+> đủ dứt khoát" vì thế là sai: 3 trong 4 lượt đó là lỗi HTTP, thực tế chỉ **một**
+> model phân loại nhầm. Đã sửa cách tính trong harness (chỉ đếm lệnh gọi trả lời
+> được, và sắp theo tỉ lệ chứ không phải số tuyệt đối); bảng trong hai file run
+> đầu tiên giữ nguyên làm bằng chứng, đừng dùng để kết luận.
+
 ### Hạn chế đã biết — checklist
 
 Cố ý **chưa sửa** ở run 1: sửa chung thì mất baseline, và không còn cách nào chứng
@@ -105,8 +115,67 @@ minh bằng số là sửa đúng. Tick dần ở các run sau.
       hỏng xuống 0/20.
 - [ ] Nâng `classifyMaxTokens` cho preset OpenRouter → kỳ vọng gpt-oss-20b và
       deepseek-v4-flash hết bị cắt.
-- [ ] Xem lại 5 fixture bị nhiều model cùng sai (xem mục dưới).
+- [x] ~~Xem lại 5 fixture bị nhiều model cùng sai~~ — **không có fixture nào khó
+      thật**; danh sách đó là artefact của lỗi đếm, xem đính chính bên trên.
 - [ ] Thêm fixture có `activeLoops` khác rỗng để kiểm được bước gom cụm loop.
+- [ ] Chạy lặp mỗi fixture nhiều lần rồi lấy trung vị — run 2 cho thấy một lượt
+      chạy đơn lẻ không đủ để kết luận.
+- [ ] Tách cột "Hỏng JSON" thành *lỗi của ta* (schema, trần token) và *nhiễu nhà
+      cung cấp* (429, 502) — hai thứ này đòi hai hành động hoàn toàn khác nhau.
+
+---
+
+## Run 2 — cùng prompt, cùng nhãn, kết quả khác hẳn (2026-08-05, `cd86dad-dirty`)
+
+[Bảng đầy đủ](runs/2026-08-05-r1785894945.md) · 8 model × 20 fixture · $0.0101 ·
+`promptHash 3628220b` · `fixturesHash 027dd8fb`
+
+Lượt chạy đầu tiên dùng cơ chế ghi tự động, và mục đích ban đầu chỉ là kiểm chứng
+cơ chế. Nó lại thành **kết quả có giá trị nhất tới giờ**, vì giữa run 1 và run 2
+prompt lẫn nhãn **không đổi một byte** — mà bảng số thì đổi rất nhiều:
+
+| Model | Hỏng JSON run 1 → run 2 | 3 tiêu chí run 1 → run 2 |
+|---|---|---|
+| google/gemini-2.5-flash-lite | 0/20 → **1/20** | 88% → **95%** |
+| deepseek/deepseek-v4-flash | 2/20 → **3/20** | 93% → **82%** |
+| meta-llama/llama-4-scout | 4/20 → **9/20** | 92% → 94% |
+| openai/gpt-oss-20b | 3/20 → **10/20** | 92% → 93% |
+| mistralai/mistral-nemo | 4/20 → **16/20** | 73% → 100% |
+
+**Kết luận: phép đo này đang bị nhiễu chi phối, không phải đo năng lực model.**
+
+Phần lớn chênh lệch đến từ phía nhà cung cấp chứ không phải model: `mistral-nemo`
+đi từ 4/20 lên 16/20 hỏng thuần vì bị rate-limit upstream (429 từ cả Parasail lẫn
+Novita) và 502. Con số "100% ba tiêu chí" của nó ở run 2 tính trên vỏn vẹn 4 lệnh
+gọi sống sót — vô nghĩa, mà bảng lại không hề nói ra điều đó.
+
+Ba thứ giữ nguyên tuyệt đối qua cả hai lượt, nên đây mới là những thứ đáng tin:
+
+- `gpt-5-nano` và `gpt-5-mini`: **20/20 hỏng, cùng một lỗi schema.** Đây là bug
+  thật của ta, không phải nhiễu.
+- `qwen3.7-flash`: **20/20 lỗi 404**, `require_parameters` từ chối route.
+- `gpt-oss-20b` và `deepseek-v4-flash`: vẫn bị cắt ở 1024 token.
+
+Và một phát hiện mới, tự tay gây ra: **bảng "fixture khó nhất" bị hỏng logic**
+(xem đính chính ở trên). Tính lại đúng cách từ `calls.jsonl` của run 2 thì fixture
+tệ nhất chỉ là 1/3 — tức **không có fixture nào thật sự khó**, ngược hẳn với bức
+tranh mà cả hai file run vẽ ra.
+
+Prompt caching có hoạt động: 5.216 token đọc từ cache trên 160 lệnh gọi. Ít hơn
+kỳ vọng — mỗi model là một cache riêng, mà bake-off đổi model liên tục.
+
+`gitSha` có hậu tố `-dirty` vì lúc chạy còn một sửa đổi chưa commit trong
+`architecture.md`. Đúng như thiết kế: lượt chạy này không tái lập chính xác được,
+và dấu đó nói thẳng ra điều ấy thay vì để người đọc tưởng nó sạch.
+
+### Rút ra cho các lượt sau
+
+- **Không kết luận gì từ một lượt chạy.** Cần chạy lặp mỗi fixture nhiều lần, hoặc
+  ít nhất chạy lại cả bảng vài lần rồi lấy trung vị.
+- **Phải tách "model sai" khỏi "nhà cung cấp bận".** Đã sửa ở bảng fixture; cột
+  "Hỏng JSON" thì vẫn đang gộp lỗi schema (bug của ta) với 429/502 (nhiễu) — lần
+  sau nên tách hẳn hai cột.
+- Model có tỉ lệ hỏng cao **không được đọc điểm chính xác của nó**: mẫu quá nhỏ.
 
 ---
 
@@ -118,15 +187,14 @@ gì sẽ bị đọc quá tay, và những con số 100% ở trên rất dễ b�
 
 - **20 fixture là quá ít.** Một fixture sai kéo tụt 5%. Khoảng cách giữa 94% và
   100% ở run 1 là **đúng một entry** — không đủ để nói model nào hơn model nào.
-- **Nhãn do một người gắn, chưa ai đối chứng.** Fixture nào bị 4-5/8 model cùng
+- **Nhãn do một người gắn, chưa ai đối chứng.** Fixture nào bị nhiều model cùng
   sai thì nghi ngờ đầu tiên phải là *nhãn của mình sai hoặc prompt mơ hồ*, chứ
-  không phải 5 model cùng kém. Ở run 1 đó là: `growth-exam-retarget`,
-  `decay-notes-never-reopened`, `decay-course-ignoring-quiz`,
-  `maintenance-commute`, `maintenance-sleep`. Hai cái cuối đặc biệt đáng ngờ —
-  "ăn sáng rồi đi làm" và "ngủ đủ 8 tiếng" mà 4/8 model không cho là MAINTENANCE
-  thì nhiều khả năng bước 1 của prompt chưa đủ dứt khoát.
+  không phải nhiều model cùng kém. Nhưng xem cảnh báo ngay dưới đây trước khi tin
+  bảng xếp hạng đó.
 - **Mỗi fixture chỉ gọi một lần**, nhiệt độ mặc định — không đo được độ ổn định
-  giữa các lần gọi. Một model 100% có thể chỉ đang may.
+  giữa các lần gọi. Run 1 và run 2 chạy trên **cùng prompt, cùng nhãn**, mà
+  `gemini-2.5-flash-lite` ra 0/20 hỏng + 88% tiêu chí ở lần đầu, 1/20 hỏng + 95%
+  ở lần sau. Một model "100%" hoàn toàn có thể chỉ đang may.
 - **`activeLoops` luôn rỗng.** Nghĩa là bước 4 của prompt — gom entry vào loop đã
   có, trả `matchedLoopId` — **hoàn toàn chưa được kiểm tra**, mà đó lại đúng là chỗ
   model hay bịa id nhất và là lý do `ClassifyWorker.resolveLoop` phải đối chiếu id

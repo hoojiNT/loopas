@@ -222,14 +222,28 @@ class ModelBakeOffTest {
         appendLine()
         // Một fixture cả bảng cùng sai thường là nhãn của mình sai hoặc prompt mơ
         // hồ, chứ không phải model kém — nên nó phải nổi lên đầu để xem lại.
+        //
+        // CHỈ đếm lệnh gọi trả lời được. Bản đầu gộp cả lệnh gọi hỏng vào đây, và
+        // hai lượt chạy đầu tiên cho thấy sai lầm đó phá hỏng hẳn bảng: khi
+        // mistral-nemo bị rate-limit 16/20 thì 16 fixture kia bỗng thành "khó",
+        // nên thứ hạng đảo lộn hoàn toàn giữa hai lượt chạy dù prompt và nhãn y
+        // hệt. Nhà cung cấp bận không nói gì về việc fixture có mơ hồ hay không.
         val perFixture = results.flatMap { it.rows }
             .groupBy { it.fixture.id }
-            .mapValues { (_, rows) -> rows.count { !it.outcome.isSuccess || !it.loopTypeMatches } to rows.size }
+            .mapValues { (_, rows) ->
+                val answered = rows.filter { it.outcome.isSuccess }
+                answered.count { !it.loopTypeMatches } to answered.size
+            }
             .toList()
-            .sortedByDescending { it.second.first }
+            .sortedByDescending { (_, counts) ->
+                // Sắp theo TỈ LỆ sai, không phải số tuyệt đối: một fixture chỉ có
+                // 2 model trả lời được mà sai cả 2 đáng ngờ hơn hẳn một fixture 8
+                // model trả lời được và sai 3.
+                if (counts.second == 0) -1.0 else counts.first.toDouble() / counts.second
+            }
 
         perFixture.take(5).forEach { (id, counts) ->
-            appendLine("- `$id` — ${counts.first}/${counts.second} model sai loopType")
+            appendLine("- `$id` — ${counts.first}/${counts.second} model **trả lời được** đã sai loopType")
         }
 
         appendLine()

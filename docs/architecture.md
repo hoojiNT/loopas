@@ -220,7 +220,11 @@ loop-assistant/
 ├── docs/
 │   ├── architecture.md               # chính tài liệu này
 │   ├── loop-framework.md             # manifesto / triết lý loop
-│   └── analytics.md                  # phân tích được gì từ dữ liệu loop
+│   ├── analytics.md                  # phân tích được gì từ dữ liệu loop
+│   └── bakeoff/                      # nhật ký so model qua thời gian
+│       ├── README.md                 #   diễn giải, viết tay
+│       ├── runs/*.md                 #   bảng số, harness tự sinh
+│       └── calls.jsonl               #   một dòng một lệnh gọi, append
 │
 ├── .github/workflows/
 │   ├── android-ci.yml                # build + test APK mỗi PR
