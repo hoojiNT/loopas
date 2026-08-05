@@ -348,6 +348,36 @@ lượt liên tiếp nên cache của nó còn nóng.
 
 ---
 
+## Run 4 — dự đoán, viết trước khi chạy
+
+Đổi **duy nhất** bộ fixture: 20 → 26, sáu fixture mới mang theo `activeLoops`.
+`promptHash` giữ nguyên `67027833`, `fixturesHash` đổi. Tức run 4 đổi *đáp án*
+chứ không đổi *câu hỏi*, nên cột phân loại của nó không so được với run 3 —
+nhưng bảng "Gom cụm loop" là bảng mới, không có gì để so.
+
+Bước 4 của prompt chưa từng được đo qua ba lượt chạy. Đây là lần đầu.
+
+- **F.** Bịa id sẽ **hiếm**, dưới 5% toàn bảng. Nếu đúng, `resolveLoop` là lớp
+  phòng vệ rẻ mà ít khi phải dùng — giá trị của nó nằm ở chỗ chặn một ca hiếm
+  nhưng hỏng nặng, không phải ở tần suất.
+- **G.** Trên 20 fixture cũ (`activeLoops` rỗng) tỉ lệ bịa gần như bằng 0: không
+  có danh sách nào thì cũng không có gì để bắt chước. Nếu **sai** — model trả về
+  id trong khi ta gửi `(none yet)` — thì đó là phát hiện nặng nhất của run 4.
+- **H.** `cluster-new-loop-despite-list` là fixture khó nhất, và hỏng theo kiểu
+  **khớp nhầm** chứ không phải bịa. Prompt có câu "Prefer matching an existing
+  loop over inventing a near-duplicate label", và fixture này dựng ra đúng để hỏi
+  câu đó có bị đọc quá tay không.
+- **I.** `cluster-near-duplicate-loops` (chạy bộ vs tập gym) đứng thứ hai về độ
+  khó, cũng theo kiểu khớp nhầm.
+- **J.** Thứ hạng gom cụm **không** trùng thứ hạng phân loại. Đọc đúng cấu trúc
+  một loop và nhận ra hai entry cùng thuộc một loop là hai việc khác nhau.
+
+Ước tính: 26 × 8 × 3 = 624 lệnh gọi. Chi phí **~$0.25** — lần này ngoại suy từ
+run 3 chứ không từ bảng có bug, nên đáng tin hơn con số $0.03 đã sai 6,5 lần lần
+trước.
+
+---
+
 ## Hạn chế của chính phép đo
 
 Mục này bắt buộc phải có. Một nhật ký tiến triển không nói rõ nó *không* đo được
