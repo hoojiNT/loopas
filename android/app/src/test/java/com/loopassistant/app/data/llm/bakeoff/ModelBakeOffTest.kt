@@ -14,8 +14,11 @@ import com.loopassistant.app.domain.loop.ClassificationOutcome
 import com.loopassistant.app.domain.loop.GrowthLoopCriteria
 import com.loopassistant.app.domain.loop.InterventionLevel
 import com.loopassistant.app.domain.loop.Loop
+import com.loopassistant.app.domain.loop.LoopReference
 import com.loopassistant.app.domain.loop.LoopStatus
 import com.loopassistant.app.domain.loop.LoopType
+import com.loopassistant.app.domain.loop.findByNormalizedLabel
+import com.loopassistant.app.domain.loop.resolveLoopReference
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -120,19 +123,19 @@ class ModelBakeOffTest {
                 // liên tiếp thì có nhà cung cấp trả lại đúng response đã cache, và
                 // cột "Ổn định" sẽ đo cache của họ thay vì đo model.
                 fixtures.forEach { fixture ->
+                    // Danh sách gửi đi được giữ lại nguyên vẹn vào [CallRow] chứ
+                    // không dựng lại lúc chấm điểm: chấm bằng một danh sách khác
+                    // với danh sách đã gửi thì một id hợp lệ có thể bị gọi là bịa.
+                    val sentLoops = fixture.activeLoops.map { it.toLoop() }
                     var response: Result<LlmResponse>
                     val latency = measureTimeMillis {
                         response = runBlocking {
-                            val request = buildClassifyRequest(
-                                fixture.transcript,
-                                fixture.activeLoops.map { it.toLoop() },
-                            )
-                            client.complete(request, config)
+                            client.complete(buildClassifyRequest(fixture.transcript, sentLoops), config)
                         }
                     }
                     val outcome = response.mapCatching { parseClassificationResponse(json, it).getOrThrow() }
                     spentUsd += response.getOrNull()?.usage?.costUsd ?: 0.0
-                    rows += CallRow(fixture, repeat, outcome, response.getOrNull(), latency)
+                    rows += CallRow(fixture, sentLoops, repeat, outcome, response.getOrNull(), latency)
                 }
             }
             println("  $model xong — tổng đã tiêu \$%.4f".format(spentUsd))
@@ -323,6 +326,36 @@ class ModelBakeOffTest {
         )
 
         appendLine()
+        appendLine("## Gom cụm loop — SAU khi app xử lý")
+        appendLine()
+        // Bảng trên chấm thứ model NÓI; bảng này chấm thứ người dùng thật sự NHẬN.
+        // Chúng khác nhau vì giữa hai bên có `resolveLoopReference` và bước tra
+        // nhãn chuẩn hoá. Trước run 5 chưa có bảng này, nên mọi con số gom cụm đã
+        // công bố đều đang phạt model nặng hơn thực tế.
+        appendLine("| Model | Khớp đúng | Bỏ sót | **Khớp nhầm** |")
+        appendLine("|---|---|---|---|")
+        results.filter { it.rows.isNotEmpty() }.forEach { result ->
+            val cluster = result.rows.mapNotNull { it.appClusterOutcome }
+            val counts = cluster.groupingBy { it }.eachCount()
+            appendLine(
+                "| %s | %s | %d | %d |".format(
+                    result.model,
+                    pct(counts[AppClusterOutcome.CORRECT] ?: 0, cluster.size),
+                    counts[AppClusterOutcome.MISSED] ?: 0,
+                    counts[AppClusterOutcome.WRONG_MATCH] ?: 0,
+                ),
+            )
+        }
+        appendLine()
+        appendLine(
+            "Không có cột **Bịa id** ở đây, và đó là cả nội dung của bảng: " +
+                "`resolveLoopReference` biến mọi id bịa thành một lần tra nhãn, nên nó không bao " +
+                "giờ tới được dữ liệu. Chênh lệch giữa hai bảng chính là phần lỗi mà lớp phòng vệ " +
+                "cứu được. **Khớp nhầm** là ca duy nhất nó *không thể* đỡ — một id có thật nhưng " +
+                "sai loop thì không phân biệt được với một id đúng.",
+        )
+
+        appendLine()
         appendLine("## Fixture khiến nhiều model sai nhất")
         appendLine()
         // Một fixture cả bảng cùng sai thường là nhãn của mình sai hoặc prompt mơ
@@ -432,7 +465,9 @@ class ModelBakeOffTest {
                         loopTypeCorrect = row.outcome.getOrNull()?.let { row.loopTypeMatches },
                         criteriaCorrect = row.outcome.getOrNull()?.let { row.criteriaMatches },
                         interventionCorrect = row.outcome.getOrNull()?.let { row.interventionMatches },
+                        loopLabel = row.outcome.getOrNull()?.loopLabel,
                         cluster = row.clusterOutcome?.name,
+                        appCluster = row.appClusterOutcome?.name,
                         error = row.outcome.exceptionOrNull()?.message?.take(300),
                         errorClass = row.errorClass?.name,
                     ),
@@ -605,8 +640,15 @@ private data class CallLogLine(
     val loopTypeCorrect: Boolean?,
     val criteriaCorrect: Int?,
     val interventionCorrect: Boolean?,
+    /**
+     * Nhãn loop model đặt. Có mặt ở đây vì thiếu nó thì không dựng lại được cột
+     * `appCluster` từ file này — bước tra nhãn chuẩn hoá cần đúng chuỗi đó.
+     */
+    val loopLabel: String?,
     /** CORRECT / MISSED / WRONG_MATCH / INVENTED, null khi lệnh gọi hỏng. */
     val cluster: String?,
+    /** Kết cục sau `resolveLoopReference` + tra nhãn — thứ người dùng thật sự nhận. */
+    val appCluster: String?,
     val error: String?,
     /** OURS / MODEL / PROVIDER, null khi lệnh gọi thành công — xem [ErrorClass]. */
     val errorClass: String?,
@@ -652,6 +694,15 @@ data class FixtureLoop(val id: String, val label: String) {
  * tệ hơn: entry bị nhét vào nhầm loop và làm bẩn `LoopHealth` của cả hai.
  */
 private enum class ClusterOutcome { CORRECT, MISSED, WRONG_MATCH, INVENTED }
+
+/**
+ * Ba kết cục còn lại SAU khi app xử lý xong. Không có `INVENTED`: id bịa đã bị
+ * `resolveLoopReference` chuyển thành tra nhãn trước khi tới được đây.
+ *
+ * [WRONG_MATCH] là ca duy nhất lớp phòng vệ *không thể* đỡ, và cũng là ca nặng
+ * nhất — một id có thật nhưng sai loop thì không phân biệt được với id đúng.
+ */
+private enum class AppClusterOutcome { CORRECT, MISSED, WRONG_MATCH }
 
 @Serializable
 data class ExpectedVerdict(
@@ -750,6 +801,8 @@ private data class ModelResult(val model: String, val rows: List<CallRow>) {
 
 private data class CallRow(
     val fixture: BakeOffFixture,
+    /** Đúng danh sách loop đã đi vào user message của lệnh gọi này. */
+    val sentLoops: List<Loop>,
     val repeat: Int,
     val outcome: Result<ClassificationOutcome>,
     val response: LlmResponse?,
@@ -763,7 +816,7 @@ private data class CallRow(
             val answered = outcome.getOrNull() ?: return null
             val actual = answered.matchedLoopId
             val expected = fixture.expected.matchedLoopId
-            val known = fixture.activeLoops.map { it.id }.toSet()
+            val known = sentLoops.map { it.id }.toSet()
             return when {
                 actual == null -> if (expected == null) ClusterOutcome.CORRECT else ClusterOutcome.MISSED
                 // Kiểm id có thật TRƯỚC khi so với đáp án: một id bịa trùng tình cờ
@@ -772,6 +825,37 @@ private data class CallRow(
                 actual !in known -> ClusterOutcome.INVENTED
                 actual == expected -> ClusterOutcome.CORRECT
                 else -> ClusterOutcome.WRONG_MATCH
+            }
+        }
+
+    /**
+     * Cùng câu hỏi, nhưng hỏi về ENTRY CUỐI CÙNG NẰM Ở ĐÂU sau khi app đã chạy
+     * xong `resolveLoopReference` và bước tra nhãn chuẩn hoá.
+     *
+     * [ClusterOutcome] chấm thứ model nói; cột này chấm thứ người dùng thật sự
+     * nhận được. Hai con số khác nhau chính là giá trị đo được của lớp phòng vệ —
+     * và [ClusterOutcome.INVENTED] biến mất ở đây theo đúng cấu tạo, vì id bịa rơi
+     * về tra nhãn chứ không bao giờ thành một tham chiếu hỏng.
+     *
+     * Trong bake-off, `sentLoops` của fixture chính là toàn bộ dữ liệu tồn tại,
+     * nên tra nhãn trong đó cho ra đúng câu trả lời mà `findOrCreateByLabel` sẽ
+     * cho trên một DB chỉ chứa từng ấy loop.
+     */
+    val appClusterOutcome: AppClusterOutcome?
+        get() {
+            val answered = outcome.getOrNull() ?: return null
+            val attached = when (
+                val reference = resolveLoopReference(answered.matchedLoopId, answered.loopLabel, sentLoops)
+            ) {
+                is LoopReference.Matched -> reference.loop.id
+                // null = app sẽ tạo loop mới, đúng nghĩa "không khớp vào loop nào".
+                is LoopReference.ByLabel -> sentLoops.findByNormalizedLabel(reference.label)?.id
+                LoopReference.None -> null
+            }
+            return when {
+                attached == fixture.expected.matchedLoopId -> AppClusterOutcome.CORRECT
+                attached == null -> AppClusterOutcome.MISSED
+                else -> AppClusterOutcome.WRONG_MATCH
             }
         }
 
