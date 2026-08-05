@@ -4,9 +4,19 @@ Sổ theo dõi việc chọn model cho tác vụ phân loại loop. Mỗi lượ
 bộ transcript đã gắn nhãn tay qua nhiều model rồi chấm điểm — đây là chỗ ghi lại
 kết quả đó **tiến triển thế nào theo thời gian**, chứ không chỉ kết quả lần cuối.
 
-Chạy: `./gradlew :app:testDebugUnitTest --tests '*ModelBakeOffTest'` từ `android/`.
-Không có `OPENROUTER_API_KEY` (trong `local.properties`, đã gitignored) thì test
-tự bỏ qua, nên `./gradlew build` của CI không tốn xu nào.
+Chạy: `./gradlew :app:testDebugUnitTest --tests '*ModelBakeOffTest' -Pbakeoff` từ
+`android/`. Không có `OPENROUTER_API_KEY` (trong `local.properties`, đã gitignored)
+thì test tự bỏ qua, nên `./gradlew build` của CI không tốn xu nào.
+
+**Lượt chạy thứ hai trong ngày phải thêm `--rerun`.** Biến môi trường không phải
+input mà Gradle theo dõi, nên đổi `BAKEOFF_LOOP_SCALE` mà code không đổi thì task
+được coi là UP-TO-DATE và **im lặng không chạy gì cả** — `BUILD SUCCESSFUL in
+562ms`, không báo cáo mới, không dòng JSONL mới. Đã dính đúng một lần khi chạy
+run 5b, và nguy hiểm nằm ở chỗ nếu không kiểm tra `runs/` thì rất dễ đọc bảng của
+lượt trước như thể là kết quả của lượt sau.
+
+Các biến điều khiển: `BAKEOFF_MODELS`, `BAKEOFF_FIXTURES` (lọc theo tiền tố id),
+`BAKEOFF_REPEATS`, `BAKEOFF_LOOP_SCALE`, `BAKEOFF_BUDGET_USD`.
 
 ```
 docs/bakeoff/
