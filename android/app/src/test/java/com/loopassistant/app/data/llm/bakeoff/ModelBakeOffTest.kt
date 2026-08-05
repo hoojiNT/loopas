@@ -13,6 +13,8 @@ import com.loopassistant.app.data.llm.prompt.buildClassifyRequest
 import com.loopassistant.app.domain.loop.ClassificationOutcome
 import com.loopassistant.app.domain.loop.GrowthLoopCriteria
 import com.loopassistant.app.domain.loop.InterventionLevel
+import com.loopassistant.app.domain.loop.Loop
+import com.loopassistant.app.domain.loop.LoopStatus
 import com.loopassistant.app.domain.loop.LoopType
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.Serializable
@@ -121,7 +123,11 @@ class ModelBakeOffTest {
                     var response: Result<LlmResponse>
                     val latency = measureTimeMillis {
                         response = runBlocking {
-                            client.complete(buildClassifyRequest(fixture.transcript, emptyList()), config)
+                            val request = buildClassifyRequest(
+                                fixture.transcript,
+                                fixture.activeLoops.map { it.toLoop() },
+                            )
+                            client.complete(request, config)
                         }
                     }
                     val outcome = response.mapCatching { parseClassificationResponse(json, it).getOrThrow() }
@@ -175,7 +181,28 @@ class ModelBakeOffTest {
                     InterventionLevel.entries.any { it.name == level },
                 )
             }
+
+            val loopIds = fixture.activeLoops.map { it.id }
+            assertEquals("${fixture.id}: id loop bị trùng", loopIds.size, loopIds.toSet().size)
+
+            // Không có assert này thì một đáp án gõ sai sẽ chấm CẢ BẢNG model là
+            // "bịa id" trong khi lỗi nằm ở nhãn của mình — đúng kiểu ngộ nhận mà
+            // bảng "fixture khó nhất" của run 1 đã mắc một lần rồi.
+            fixture.expected.matchedLoopId?.let { expected ->
+                assertTrue(
+                    "${fixture.id}: đáp án matchedLoopId '$expected' không có trong activeLoops",
+                    expected in loopIds,
+                )
+            }
         }
+
+        // Bước 4 của prompt chỉ được đo khi có fixture mang theo loop. Run 1 và run
+        // 2 chạy với activeLoops rỗng toàn bộ, nên phần model hay bịa id nhất lại
+        // là phần chưa từng có một con số nào — chốt lại để không tụt về như cũ.
+        assertTrue(
+            "Cần ít nhất một fixture có activeLoops, nếu không bước gom cụm hoàn toàn không được đo",
+            fixtures.any { it.activeLoops.isNotEmpty() },
+        )
 
         assertTrue("models.txt không có model nào", loadModels().isNotEmpty())
     }
@@ -252,6 +279,37 @@ class ModelBakeOffTest {
         if (creditBefore != null && creditAfter != null) {
             appendLine("Credit OpenRouter: \$%.4f → \$%.4f.".format(creditBefore, creditAfter))
         }
+
+        appendLine()
+        appendLine("## Gom cụm loop")
+        appendLine()
+        // Bảng riêng chứ không thêm cột vào bảng trên: đây là câu hỏi khác, với
+        // mẫu số khác. Bước 4 của prompt (gom entry vào loop đã có) là chỗ duy
+        // nhất trong toàn bộ đường phân loại mà model được phép tham chiếu tới
+        // dữ liệu có sẵn, và cũng là chỗ nó hay bịa nhất.
+        appendLine("| Model | Khớp đúng | Bỏ sót | Khớp nhầm | **Bịa id** |")
+        appendLine("|---|---|---|---|---|")
+        results.filter { it.rows.isNotEmpty() }.forEach { result ->
+            val cluster = result.rows.mapNotNull { it.clusterOutcome }
+            val counts = cluster.groupingBy { it }.eachCount()
+            appendLine(
+                "| %s | %s | %d | %d | %d |".format(
+                    result.model,
+                    pct(counts[ClusterOutcome.CORRECT] ?: 0, cluster.size),
+                    counts[ClusterOutcome.MISSED] ?: 0,
+                    counts[ClusterOutcome.WRONG_MATCH] ?: 0,
+                    counts[ClusterOutcome.INVENTED] ?: 0,
+                ),
+            )
+        }
+        appendLine()
+        appendLine(
+            "**Bịa id** = trả về một id KHÔNG nằm trong danh sách vừa gửi. Đây là thứ " +
+                "`ClassifyWorker.resolveLoop` sinh ra để chống; cột này là con số đầu tiên nói " +
+                "lớp phòng vệ đó có cần thật hay không. **Bỏ sót** = trả null trong khi lẽ ra " +
+                "phải khớp, hậu quả là một loop trùng. **Khớp nhầm** = khớp vào loop khác, " +
+                "hậu quả nặng hơn vì làm bẩn `LoopHealth` của cả hai loop.",
+        )
 
         appendLine()
         appendLine("## Fixture khiến nhiều model sai nhất")
@@ -363,6 +421,7 @@ class ModelBakeOffTest {
                         loopTypeCorrect = row.outcome.getOrNull()?.let { row.loopTypeMatches },
                         criteriaCorrect = row.outcome.getOrNull()?.let { row.criteriaMatches },
                         interventionCorrect = row.outcome.getOrNull()?.let { row.interventionMatches },
+                        cluster = row.clusterOutcome?.name,
                         error = row.outcome.exceptionOrNull()?.message?.take(300),
                         errorClass = row.errorClass?.name,
                     ),
@@ -535,6 +594,8 @@ private data class CallLogLine(
     val loopTypeCorrect: Boolean?,
     val criteriaCorrect: Int?,
     val interventionCorrect: Boolean?,
+    /** CORRECT / MISSED / WRONG_MATCH / INVENTED, null khi lệnh gọi hỏng. */
+    val cluster: String?,
     val error: String?,
     /** OURS / MODEL / PROVIDER, null khi lệnh gọi thành công — xem [ErrorClass]. */
     val errorClass: String?,
@@ -546,8 +607,40 @@ data class BakeOffFixture(
     val transcript: String,
     /** Vì sao nhãn dưới đây là đúng — để người sửa nhãn sau này không phải đoán */
     val note: String = "",
+    /**
+     * Loop "đã có" gửi kèm entry này, đúng như app gửi ở bước 4 của prompt.
+     *
+     * Mặc định rỗng nên 20 fixture đầu tiên không phải sửa — và với chúng, danh
+     * sách rỗng biến mọi `matchedLoopId` khác null thành id bịa, tức là chúng
+     * cũng đang đo bước gom cụm mà không tốn thêm gì.
+     */
+    val activeLoops: List<FixtureLoop> = emptyList(),
     val expected: ExpectedVerdict,
 )
+
+@Serializable
+data class FixtureLoop(val id: String, val label: String) {
+    /** `createdAt` không đi vào prompt (chỉ `[id] label` đi), nên giá trị nào cũng được. */
+    fun toLoop(): Loop = Loop(
+        id = id,
+        label = label,
+        createdAt = Instant.EPOCH,
+        status = LoopStatus.ACTIVE,
+    )
+}
+
+/**
+ * Bốn kết cục của bước gom cụm, và chúng KHÔNG cùng mức độ tệ.
+ *
+ * [INVENTED] là cột đáng nhìn nhất: nó đo trực tiếp thứ mà
+ * `ClassifyWorker.resolveLoop` sinh ra để chống — một id không nằm trong danh
+ * sách vừa gửi đi. Cho tới trước lượt chạy này chưa có con số nào nói nó xảy ra
+ * thường xuyên tới mức nào, nên lớp phòng vệ đó được viết hoàn toàn theo linh cảm.
+ *
+ * [MISSED] chỉ tạo ra một loop trùng — người dùng gộp tay được. [WRONG_MATCH]
+ * tệ hơn: entry bị nhét vào nhầm loop và làm bẩn `LoopHealth` của cả hai.
+ */
+private enum class ClusterOutcome { CORRECT, MISSED, WRONG_MATCH, INVENTED }
 
 @Serializable
 data class ExpectedVerdict(
@@ -556,6 +649,8 @@ data class ExpectedVerdict(
     val hasFeedbackSignal: Boolean,
     val adjustsBasedOnFeedback: Boolean,
     val interventionLevel: String? = null,
+    /** null = phải tạo loop mới. Phải là một id có trong `activeLoops` của chính fixture. */
+    val matchedLoopId: String? = null,
 ) {
     /**
      * Suy ra loopType bằng đúng luật của domain thay vì ghi sẵn trong fixture:
@@ -650,6 +745,24 @@ private data class CallRow(
     val latencyMs: Long,
 ) {
     val errorClass: ErrorClass? get() = outcome.exceptionOrNull()?.let(::classifyError)
+
+    /** null khi lệnh gọi hỏng — chưa trả lời thì không phải là gom cụm sai. */
+    val clusterOutcome: ClusterOutcome?
+        get() {
+            val answered = outcome.getOrNull() ?: return null
+            val actual = answered.matchedLoopId
+            val expected = fixture.expected.matchedLoopId
+            val known = fixture.activeLoops.map { it.id }.toSet()
+            return when {
+                actual == null -> if (expected == null) ClusterOutcome.CORRECT else ClusterOutcome.MISSED
+                // Kiểm id có thật TRƯỚC khi so với đáp án: một id bịa trùng tình cờ
+                // với đáp án vẫn là bịa, và fixture nào cũng đảm bảo đáp án nằm
+                // trong activeLoops nên nhánh này không thể nuốt mất ca đúng.
+                actual !in known -> ClusterOutcome.INVENTED
+                actual == expected -> ClusterOutcome.CORRECT
+                else -> ClusterOutcome.WRONG_MATCH
+            }
+        }
 
     private val actual get() = outcome.getOrNull()?.classification
 

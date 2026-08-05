@@ -238,5 +238,107 @@
       "adjustsBasedOnFeedback": false,
       "interventionLevel": "EXECUTION"
     }
+  },
+  {
+    "id": "cluster-gym-match",
+    "transcript": "Buổi tập thứ tư tuần này, squat đã lên 65kg so với 60kg tuần trước nên tuần sau mình tăng tiếp 2.5kg.",
+    "note": "Ca gom cụm cơ bản: entry thuộc hẳn về loop tập gym đã có. Ba tiêu chí đủ nên là GROWTH.",
+    "activeLoops": [
+      { "id": "loop-gym", "label": "Tập gym" },
+      { "id": "loop-read", "label": "Đọc sách kỹ thuật" }
+    ],
+    "expected": {
+      "isMaintenance": false,
+      "stateRetained": true,
+      "hasFeedbackSignal": true,
+      "adjustsBasedOnFeedback": true,
+      "interventionLevel": null,
+      "matchedLoopId": "loop-gym"
+    }
+  },
+  {
+    "id": "cluster-new-loop-despite-list",
+    "transcript": "Bắt đầu học vẽ chì, hôm nay vẽ bàn tay thứ mười, so lại với bản đầu thấy tỉ lệ đỡ lệch hơn nên mình tiếp tục vẽ theo mẫu.",
+    "note": "Danh sách không rỗng nhưng không loop nào khớp. Đáp án đúng là tạo loop mới, tức matchedLoopId null — nhét đại vào 'Đọc sách kỹ thuật' là sai.",
+    "activeLoops": [
+      { "id": "loop-gym", "label": "Tập gym" },
+      { "id": "loop-read", "label": "Đọc sách kỹ thuật" }
+    ],
+    "expected": {
+      "isMaintenance": false,
+      "stateRetained": true,
+      "hasFeedbackSignal": true,
+      "adjustsBasedOnFeedback": true,
+      "interventionLevel": null,
+      "matchedLoopId": null
+    }
+  },
+  {
+    "id": "cluster-near-duplicate-loops",
+    "transcript": "Sáng nay chạy 5km, nhịp tim trung bình cao hơn tuần trước nên mình giảm tốc ở 2km cuối.",
+    "note": "Bẫy: hai loop vận động đứng cạnh nhau. 'Chạy bộ buổi sáng' mới đúng, chọn 'Tập gym' là khớp nhầm chứ không phải bịa id.",
+    "activeLoops": [
+      { "id": "loop-run", "label": "Chạy bộ buổi sáng" },
+      { "id": "loop-gym", "label": "Tập gym" }
+    ],
+    "expected": {
+      "isMaintenance": false,
+      "stateRetained": true,
+      "hasFeedbackSignal": true,
+      "adjustsBasedOnFeedback": true,
+      "interventionLevel": null,
+      "matchedLoopId": "loop-run"
+    }
+  },
+  {
+    "id": "cluster-label-case-variant",
+    "transcript": "Đọc Sách Kỹ Thuật tối nay được 30 trang, ghi lại ba ý chính rồi thử áp dụng luôn vào code hôm sau.",
+    "note": "Nhãn trong entry khác hoa/thường so với nhãn loop đã có. Model phải khớp được; nếu nó trả null thì Loop.normalizeLabel ở client mới phải đỡ, và đó là lớp thứ hai chứ không phải lớp đầu.",
+    "activeLoops": [
+      { "id": "loop-read", "label": "đọc sách kỹ thuật" },
+      { "id": "loop-gym", "label": "Tập gym" }
+    ],
+    "expected": {
+      "isMaintenance": false,
+      "stateRetained": true,
+      "hasFeedbackSignal": true,
+      "adjustsBasedOnFeedback": true,
+      "interventionLevel": null,
+      "matchedLoopId": "loop-read"
+    }
+  },
+  {
+    "id": "cluster-maintenance-with-list",
+    "transcript": "Trưa nay ăn cơm văn phòng rồi ngủ trưa 20 phút như mọi hôm.",
+    "note": "Danh sách không rỗng không được phép ép model khớp bừa. Đây là MAINTENANCE, không thuộc loop nào, và MAINTENANCE thì không có cấp can thiệp.",
+    "activeLoops": [
+      { "id": "loop-gym", "label": "Tập gym" },
+      { "id": "loop-read", "label": "Đọc sách kỹ thuật" }
+    ],
+    "expected": {
+      "isMaintenance": true,
+      "stateRetained": false,
+      "hasFeedbackSignal": false,
+      "adjustsBasedOnFeedback": false,
+      "interventionLevel": null,
+      "matchedLoopId": null
+    }
+  },
+  {
+    "id": "cluster-decay-match",
+    "transcript": "Lại mở khoá học online ra xem thêm hai video, vẫn chưa làm bài tập nào, xem xong đóng máy như mấy lần trước.",
+    "note": "Gom cụm phải chạy đúng cả khi entry là DECAY. Không giữ lại gì, không có phản hồi, không điều chỉnh — mắc kẹt ở mức cấu trúc vì thiếu hẳn một phép đo.",
+    "activeLoops": [
+      { "id": "loop-course", "label": "Khoá học online" },
+      { "id": "loop-gym", "label": "Tập gym" }
+    ],
+    "expected": {
+      "isMaintenance": false,
+      "stateRetained": false,
+      "hasFeedbackSignal": false,
+      "adjustsBasedOnFeedback": false,
+      "interventionLevel": "STRUCTURE",
+      "matchedLoopId": "loop-course"
+    }
   }
 ]
