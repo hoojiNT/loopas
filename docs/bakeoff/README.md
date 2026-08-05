@@ -487,6 +487,59 @@ là bảng đầu tiên không có model nào bị bug của ta loại khỏi cu
 
 ---
 
+## Run 5 — dự đoán, viết trước khi chạy
+
+Lượt đầu tiên chạy **hai lần**: 5a giữ nguyên quy mô cũ, 5b đẩy danh sách loop lên
+30. Cùng code, cùng nhãn, khác đúng một biến.
+
+Đổi so với run 4:
+
+| | |
+|---|---|
+| Model | 8 → **7**, bỏ `qwen3.7-flash` (60/60 rồi 78/78 lỗi 404) |
+| Parser | bóc `[{...}]` một phần tử — nhắm thẳng vào 10 lỗi JsonArray của `gpt-oss-20b` |
+| Nhãn | `cluster-label-case-variant` sửa thành DECAY/STRUCTURE → `fixturesHash` **a5ea9252** (cũ `dad10a93`) |
+| Bảng mới | "Gom cụm loop — SAU khi app xử lý", và cột `$/đáp án` |
+| 5b | `BAKEOFF_LOOP_SCALE=30`, distractor `d1b91b85` |
+
+`promptHash` giữ nguyên `67027833` qua cả run 3, 4, 5 — **câu hỏi** không đổi từ
+run 3 tới giờ, chỉ đáp án và cách chấm đổi.
+
+### 5a — quy mô cũ
+
+- **K.** `gpt-oss-20b` mất sạch lỗi `JsonArray is not a JsonObject`: 10 → **0**.
+  Đây là dự đoán về code của ta nên gần như chắc; nếu sai thì hình dạng nó trả về
+  không phải `[{...}]` mà là thứ khác, và cái đó mới đáng đọc.
+- **L.** Bảng "sau khi app xử lý" **tốt hơn** bảng thô, khớp đúng **≥99%**. Cụ thể
+  ba ca INVENTED và bốn ca MISSED của run 4 phần lớn được cứu, vì `loopLabel` model
+  đặt thường vẫn đúng ngay cả khi id nó chọn thì sai.
+- **M.** `cluster-label-case-variant` **rời khỏi** top-5 fixture khó. Nếu nó vẫn
+  đứng đó thì nhãn mới cũng sai, hoặc fixture mơ hồ theo một kiểu khác mà tôi chưa
+  thấy — và lúc đó phải bỏ hẳn fixture chứ không sửa nhãn lần thứ ba.
+- **N.** Cột `$/đáp án` gần bằng `/entry` với `gpt-5-mini` và `gpt-5-nano` (0 lỗi
+  suốt run 3 và 4), nhưng chênh thấy rõ ở `llama-4-scout` và `gemini-2.5-flash-lite`.
+  `gemini` vẫn rẻ nhất bảng **kể cả sau khi tính thuế ~5% JSON đứt**.
+
+### 5b — 30 loop mỗi lệnh gọi
+
+- **O.** Bịa id **tăng** nhưng vẫn dưới 5%, tức tăng **dưới tuyến tính** so với 15
+  lần số loop. Cơ chế "bóp méo một danh sách có thật" nói rủi ro đi theo độ dài
+  danh sách, nhưng chép đúng vẫn là việc dễ với model.
+- **P.** **Khớp nhầm > 0** — dự đoán đáng lo nhất của cả lượt. Ở quy mô 2 nó bằng 0
+  trên 624 lệnh gọi, nhưng đó là 0 trong điều kiện mỗi lệnh gọi chỉ có 2 ứng viên.
+  Thêm dự đoán về *chỗ* nó xảy ra: chủ yếu ở 20 fixture cũ vốn đáng lẽ tạo loop
+  mới, chứ không phải ở 6 fixture cluster. Đây là ca `resolveLoopReference` không
+  đỡ được, nên nó là con số quyết định xem có cần lớp phòng vệ thứ ba hay không.
+- **Q.** loopType **không** tụt đáng kể. Danh sách loop chỉ phục vụ bước 4 của
+  prompt, không liên quan tới ba tiêu chí. Nếu nó tụt thật thì phát hiện đó nói về
+  *prompt* — danh sách dài làm nhiễu cả phần phán quyết — chứ không nói về gom cụm.
+- **R.** Chi phí mỗi lệnh gọi tăng **30–50%**: danh sách nằm ở user message nên
+  không hưởng prompt caching, đúng theo thiết kế đã ghi ở mục "Prompt caching" của
+  `CLAUDE.md`. Độ trễ tăng ít hơn nhiều so với chi phí.
+
+Ước tính: mỗi lượt 26 × 7 × 3 = **546 lệnh gọi**. 5a **~$0.22**, 5b **~$0.32**,
+tổng **~$0.54**. Trần $0.50 giữ nguyên cho *từng* lượt.
+
 ## Hạn chế của chính phép đo
 
 Mục này bắt buộc phải có. Một nhật ký tiến triển không nói rõ nó *không* đo được
