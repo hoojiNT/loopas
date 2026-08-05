@@ -70,4 +70,22 @@ class LlmConfigTest {
         assertTrue(LlmConfig.lmStudio(classifyModel = "some-model").isConfigured)
         assertFalse(LlmConfig.lmStudio(classifyModel = "").isConfigured)
     }
+
+    @Test
+    fun `openrouter tiers models by task`() {
+        val config = LlmConfig.openRouter(apiKey = "sk-or-test")
+
+        assertEquals("google/gemini-2.5-flash-lite", config.modelFor(LlmTask.CLASSIFY))
+        assertEquals("deepseek/deepseek-chat-v3.1", config.modelFor(LlmTask.SUMMARIZE))
+        assertEquals("https://openrouter.ai/api/v1/chat/completions", config.endpoint("chat/completions"))
+    }
+
+    @Test
+    fun `openrouter without a key is not configured`() {
+        // Đây là điểm khác biệt so với LM Studio, và là lý do OPENROUTER phải là
+        // một provider riêng chứ không gộp vào OPENAI_COMPAT: nếu gộp, config
+        // thiếu key vẫn được coi là hợp lệ và mọi lần ghi nhận đều ăn 401.
+        assertFalse(LlmConfig.openRouter(apiKey = "").isConfigured)
+        assertTrue(LlmConfig.openRouter(apiKey = "sk-or-test").isConfigured)
+    }
 }

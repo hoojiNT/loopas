@@ -13,6 +13,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.loopassistant.app.data.llm.LlmException
+import com.loopassistant.app.data.llm.isTerminal
 import com.loopassistant.app.domain.loop.ClassificationOutcome
 import com.loopassistant.app.domain.loop.Loop
 import com.loopassistant.app.domain.loop.LoopClassifierRepository
@@ -102,18 +103,11 @@ class ClassifyWorker @AssistedInject constructor(
             },
             onFailure = { error ->
                 Log.w(TAG, "Phân loại $entryId thất bại", error)
-                // Cấu hình sai hay bị từ chối thì thử lại bao nhiêu lần cũng vậy;
-                // chỉ lỗi tạm thời (mạng, server bận) mới đáng retry. Entry nằm
-                // lại ở hàng chờ chưa phân loại, sửa tay hoặc gọi lại được từ
-                // EntryTriageSheet sau khi người dùng chỉnh Cài đặt.
-                if (error is LlmException.Refused ||
-                    error is LlmException.Truncated ||
-                    error is LlmException.NotConfigured
-                ) {
-                    Result.failure()
-                } else {
-                    Result.retry()
-                }
+                // Cấu hình sai, hết credit hay bị từ chối thì thử lại bao nhiêu lần
+                // cũng vậy; chỉ lỗi tạm thời (mạng, server bận) mới đáng retry.
+                // Entry nằm lại ở hàng chờ chưa phân loại, sửa tay hoặc gọi lại
+                // được từ EntryTriageSheet sau khi người dùng chỉnh Cài đặt.
+                if (error is LlmException && error.isTerminal) Result.failure() else Result.retry()
             },
         )
     }

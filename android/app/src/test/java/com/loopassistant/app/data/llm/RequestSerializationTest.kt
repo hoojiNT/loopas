@@ -3,6 +3,7 @@ package com.loopassistant.app.data.llm
 import com.loopassistant.app.data.llm.dto.ChatCompletionRequest
 import com.loopassistant.app.data.llm.dto.ChatMessage
 import com.loopassistant.app.data.llm.dto.JsonSchemaSpec
+import com.loopassistant.app.data.llm.dto.ProviderPreferences
 import com.loopassistant.app.data.llm.dto.ResponseFormat
 import com.loopassistant.app.data.remote.dto.AnthropicMessage
 import com.loopassistant.app.data.remote.dto.AnthropicMessageRequest
@@ -126,5 +127,35 @@ class RequestSerializationTest {
         // số server từ chối `response_format: null`.
         assertNull(json.parseToJsonElement(openAi).jsonObject["response_format"])
         assertNull(json.parseToJsonElement(anthropic).jsonObject["output_config"])
+    }
+
+    @Test
+    fun `openrouter routing preference survives the same EncodeDefault trap`() {
+        // `require_parameters = true` là giá trị mặc định, tức đúng cái mà
+        // kotlinx.serialization hay nuốt mất. Nuốt mất thì OpenRouter được phép
+        // route sang provider không hỗ trợ json_schema rồi tự hạ xuống
+        // json_object — không lỗi HTTP nào, chỉ có JSON sai schema ở cuối đường.
+        val body = json.encodeToString(
+            ChatCompletionRequest(
+                model = "m", messages = listOf(ChatMessage("user", "hi")), max_tokens = 1,
+                response_format = ResponseFormat(json_schema = JsonSchemaSpec("n", schema = schema)),
+                provider = ProviderPreferences(),
+            ),
+        )
+
+        val provider = json.parseToJsonElement(body).jsonObject.getValue("provider").jsonObject
+        assertEquals("true", provider.getValue("require_parameters").jsonPrimitive.content)
+    }
+
+    @Test
+    fun `non-openrouter requests carry no provider block`() {
+        // LM Studio và Ollama không hiểu trường này; gửi thừa là mời rắc rối.
+        val body = json.encodeToString(
+            ChatCompletionRequest(
+                model = "m", messages = listOf(ChatMessage("user", "hi")), max_tokens = 1,
+            ),
+        )
+
+        assertNull(json.parseToJsonElement(body).jsonObject["provider"])
     }
 }

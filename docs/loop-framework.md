@@ -189,4 +189,34 @@ Hai điểm dễ sai khi đọc `LoopClassification`:
 Anthropic trực tiếp ở Giai đoạn 1, hoặc gọi Cloudflare Worker ở Giai đoạn
 2/3) nằm ở `data/repository/`, không đặt trong `domain/loop/`.
 
-Xem [architecture.md](architecture.md) để biết bối cảnh kỹ thuật tổng quan.
+## Nguồn gốc khái niệm
+
+Framework này được viết ra từ quan sát cá nhân, không phải từ đọc tài liệu.
+Nhưng nó trùng khớp gần như 1-1 với vài dòng nghiên cứu đã có — ghi lại ở
+đây để không tự đặt lại tên cho những thứ đã có tên, và để những quyết định
+dưới đây không bị đảo ngược vì quên mất lý do.
+
+- **Thang can thiệp EXECUTION / STRUCTURE / EXISTENCE** là một bản nén 3 bậc
+  của 12 đòn bẩy trong *Leverage Points: Places to Intervene in a System*
+  (Donella Meadows, 1997). Abson và cộng sự (2017) đã nén sẵn thành 4 nhóm
+  Parameters / Feedbacks / Design / Intent, ánh xạ khá sạch vào ba cấp ở
+  đây. Trùng khớp thứ hai: single / double / triple-loop learning của Argyris
+  & Schön.
+- **Việc để LLM suy ra ba tiêu chí thay vì cho người dùng tự chấm** không chỉ
+  là phòng xa. Argyris đo được khoảng cách giữa *espoused theory* (điều người
+  ta tin mình đang làm) và *theory-in-use* (điều thực sự làm) — người ta tin
+  chắc mình đang double-loop trong khi hành vi thì không. Đây là bằng chứng
+  cho "thiên vị lạc quan" nói ở trên; đừng đổi sang cho người dùng tự chọn
+  chỉ vì nó nhanh hơn.
+- **Tại sao leo thang lại có tác dụng** thì Perceptual Control Theory
+  (William Powers) và Method of Levels (Timothy Carey) giải thích được:
+  xung đột ở một cấp chỉ giải được từ một cấp cao hơn. Framework hiện chỉ
+  khẳng định nguyên tắc "không mắc kẹt mãi ở EXECUTION" chứ chưa nói vì sao.
+- **Khoảng trống đã biết:** framework không có khái niệm *xung đột giữa các
+  loop*. Mọi vấn đề đều đang được quy về một loop đơn lẻ chưa đủ tốt. Nhưng
+  ca "loop không hỏng, nó chỉ đang thua một loop khác" là có thật và đo được
+  — xem [analytics.md](analytics.md) §1(b) và §3.
+
+Xem [analytics.md](analytics.md) để biết những gì có thể phân tích được từ
+dữ liệu các loop, và [architecture.md](architecture.md) để biết bối cảnh
+kỹ thuật tổng quan.

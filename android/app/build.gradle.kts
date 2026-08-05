@@ -56,6 +56,30 @@ ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
 }
 
+/**
+ * Bake-off chỉ chạy khi được yêu cầu rõ ràng bằng `-Pbakeoff`:
+ *
+ *     ./gradlew :app:testDebugUnitTest --tests '*ModelBakeOffTest' -Pbakeoff
+ *
+ * Bug đã xảy ra thật: phiên bản đầu chỉ cần thấy key trong `local.properties` là
+ * bơm vào mọi task Test. `./gradlew build` chạy cả testDebugUnitTest lẫn
+ * testReleaseUnitTest, nên nó gọi thật 320 lượt LLM và tiêu $0.026 trước khi bị
+ * ngắt. Cũng đúng cái bẫy đó với bất kỳ ai lỡ `export OPENROUTER_API_KEY` trong
+ * shell của mình.
+ *
+ * Nên điều kiện phải là *ý định*, không phải *sự sẵn có của key*. `bakeoff.enabled`
+ * đi kèm để harness từ chối chạy ngay cả khi biến môi trường vào được bằng đường
+ * khác — xem `ModelBakeOffTest`.
+ */
+tasks.withType<Test>().configureEach {
+    if (!project.hasProperty("bakeoff")) return@configureEach
+
+    systemProperty("bakeoff.enabled", "true")
+    (System.getenv("OPENROUTER_API_KEY") ?: localProperties.getProperty("OPENROUTER_API_KEY"))
+        ?.takeIf { it.isNotBlank() }
+        ?.let { environment("OPENROUTER_API_KEY", it) }
+}
+
 dependencies {
     implementation(libs.core.ktx)
     implementation(libs.lifecycle.runtime.ktx)

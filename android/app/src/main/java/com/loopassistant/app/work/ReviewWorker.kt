@@ -15,6 +15,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.loopassistant.app.data.llm.LlmException
+import com.loopassistant.app.data.llm.isTerminal
 import com.loopassistant.app.domain.loop.LoopClassifierRepository
 import com.loopassistant.app.domain.loop.LoopEntryRepository
 import com.loopassistant.app.domain.loop.LoopReview
@@ -137,16 +138,10 @@ class ReviewWorker @AssistedInject constructor(
             },
             onFailure = { error ->
                 Log.w(TAG, "Tổng kết $cadence thất bại", error)
-                // Cùng nguyên tắc với ClassifyWorker: cấu hình sai hay bị từ chối
-                // thì thử lại bao nhiêu lần cũng vậy.
-                if (error is LlmException.Refused ||
-                    error is LlmException.Truncated ||
-                    error is LlmException.NotConfigured
-                ) {
-                    Result.failure()
-                } else {
-                    Result.retry()
-                }
+                // Cùng một định nghĩa "lỗi vĩnh viễn" với ClassifyWorker — đọc từ
+                // LlmException.isTerminal chứ không chép lại danh sách, vì hai bản
+                // chép tay sẽ lệch nhau ngay lần thêm lớp lỗi tiếp theo.
+                if (error is LlmException && error.isTerminal) Result.failure() else Result.retry()
             },
         )
     }

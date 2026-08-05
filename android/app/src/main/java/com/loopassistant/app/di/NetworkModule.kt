@@ -4,6 +4,7 @@ import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFact
 import com.loopassistant.app.BuildConfig
 import com.loopassistant.app.data.llm.AnthropicHttpApi
 import com.loopassistant.app.data.llm.OpenAiCompatHttpApi
+import com.loopassistant.app.data.llm.OpenRouterHttpApi
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -72,4 +73,9 @@ object NetworkModule {
     @Singleton
     fun provideOpenAiCompatHttpApi(retrofit: Retrofit): OpenAiCompatHttpApi =
         retrofit.create(OpenAiCompatHttpApi::class.java)
+
+    @Provides
+    @Singleton
+    fun provideOpenRouterHttpApi(retrofit: Retrofit): OpenRouterHttpApi =
+        retrofit.create(OpenRouterHttpApi::class.java)
 }

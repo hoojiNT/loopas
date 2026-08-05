@@ -5,16 +5,31 @@ package com.loopassistant.app.data.llm
  * được trong Settings mà không cần build lại (mục "mỗi người tự nhập key riêng",
  * Giai đoạn 2 architecture.md).
  */
-enum class LlmProvider {
+enum class LlmProvider(
+    /**
+     * Server chạy local không đòi xác thực; nhà cung cấp trên mạng thì có. Đặt ở
+     * đây thay vì viết `if` trong [LlmConfig.isConfigured] để mỗi lần thêm
+     * provider là phải trả lời câu hỏi này ngay tại chỗ khai báo.
+     */
+    val requiresApiKey: Boolean,
+) {
     /** api.anthropic.com — `POST /v1/messages` */
-    ANTHROPIC,
+    ANTHROPIC(requiresApiKey = true),
 
     /**
      * Bất cứ endpoint nào nói giao thức `POST /v1/chat/completions` của OpenAI:
      * LM Studio, Ollama, vLLM, và Cloudflare Workers AI. Cùng một client, chỉ
      * khác base URL / token / model id.
      */
-    OPENAI_COMPAT,
+    OPENAI_COMPAT(requiresApiKey = false),
+
+    /**
+     * openrouter.ai — cũng nói `chat/completions` nên dùng chung client với
+     * [OPENAI_COMPAT], nhưng KHÔNG gộp làm một vì khác nhau ở *chính sách* chứ
+     * không phải giao thức: bắt buộc có key, cần header attribution, và phải gửi
+     * `provider.require_parameters` (xem [com.loopassistant.app.data.llm.dto.ProviderPreferences]).
+     */
+    OPENROUTER(requiresApiKey = true),
 }
 
 data class LlmConfig(
@@ -43,8 +58,7 @@ data class LlmConfig(
     val isConfigured: Boolean
         get() = baseUrl.isNotBlank() &&
             classifyModel.isNotBlank() &&
-            // Server chạy local không cần key; nhà cung cấp trên mạng thì cần.
-            (apiKey.isNotBlank() || provider == LlmProvider.OPENAI_COMPAT)
+            (apiKey.isNotBlank() || !provider.requiresApiKey)
 
     companion object {
         /**
@@ -92,6 +106,25 @@ data class LlmConfig(
             summarizeModel = summarizeModel,
             classifyMaxTokens = LOCAL_DEFAULT_MAX_TOKENS,
             summarizeMaxTokens = LOCAL_DEFAULT_MAX_TOKENS,
+        )
+
+        /**
+         * OpenRouter — một key vào được vài trăm model, nên đây là chỗ rẻ nhất để
+         * so sánh model mà không phải mở tài khoản ở từng nhà.
+         *
+         * Tiering theo mục 3.3 architecture.md, giá đo tháng 8/2026 (USD/1M token):
+         * classify $0.10 in / $0.40 out, summarize $0.25 in / $0.95 out. Một lần
+         * phân loại ≈ 700 token vào + 200 token ra ≈ $0.00018 — tức $10 credit đủ
+         * cho khoảng 55.000 entry. Chi phí không phải ràng buộc ở quy mô cá nhân.
+         */
+        fun openRouter(apiKey: String = "") = LlmConfig(
+            provider = LlmProvider.OPENROUTER,
+            baseUrl = "https://openrouter.ai/api/v1/",
+            apiKey = apiKey,
+            classifyModel = "google/gemini-2.5-flash-lite",
+            summarizeModel = "deepseek/deepseek-chat-v3.1",
+            classifyMaxTokens = 1024,
+            summarizeMaxTokens = 2048,
         )
 
         /**

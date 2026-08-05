@@ -74,6 +74,18 @@ data class TokenUsage(
      * nào của câu trả lời — biết con số này mới chỉnh được trần token cho đúng.
      */
     val reasoningTokens: Int? = null,
+    /**
+     * Token đọc lại từ cache của nhà cung cấp. Đây là thứ *chứng minh* kỷ luật
+     * prompt caching ở [com.loopassistant.app.data.llm.prompt] có tác dụng thật:
+     * system prompt giữ nguyên byte-for-byte thì con số này phải lớn dần lên. Từ
+     * trước tới giờ nguyên tắc đó chỉ được tuân theo bằng niềm tin, không đo được.
+     */
+    val cachedInputTokens: Int? = null,
+    /**
+     * Số tiền THẬT nhà cung cấp đã trừ, USD — không phải ước lượng từ bảng giá.
+     * Chỉ OpenRouter báo trường này; Anthropic và server local để null.
+     */
+    val costUsd: Double? = null,
 )
 
 sealed class LlmException(message: String, cause: Throwable? = null) : Exception(message, cause) {
@@ -108,5 +120,43 @@ sealed class LlmException(message: String, cause: Throwable? = null) : Exception
         "Chưa cấu hình nhà cung cấp LLM — mở Cài đặt để thiết lập.",
     )
 
+    /** HTTP 401/403 — key sai, hết hạn, hoặc không có quyền với model đang chọn. */
+    class Unauthorized(val status: Int) : LlmException(
+        "Nhà cung cấp từ chối API key (HTTP $status) — kiểm tra lại key trong Cài đặt.",
+    )
+
+    /**
+     * HTTP 402 — hết credit. Phải là lỗi vĩnh viễn: tài khoản không tự có tiền
+     * trở lại, nên retry chỉ tạo ra một vòng lặp im lặng đốt pin cho tới khi
+     * người dùng nạp thêm.
+     */
+    class OutOfCredit : LlmException(
+        "Tài khoản nhà cung cấp đã hết credit — nạp thêm rồi phân loại lại.",
+    )
+
     class Transport(message: String, cause: Throwable? = null) : LlmException(message, cause)
 }
+
+/**
+ * Thử lại cũng ra đúng kết quả đó cho tới khi người dùng làm gì đó (sửa Cài đặt,
+ * nạp credit, sửa tay entry) — worker phải `failure()` chứ không `retry()`.
+ *
+ * Nằm ở một chỗ duy nhất là có chủ đích: trước đây ClassifyWorker và ReviewWorker
+ * mỗi bên tự liệt kê danh sách này, nên thêm một lớp lỗi vĩnh viễn mà quên sửa cả
+ * hai chỗ sẽ tạo ra vòng retry vô hạn người dùng không thấy. `when` không có
+ * `else` khiến trình biên dịch bắt lỗi đó thay cho ta.
+ */
+val LlmException.isTerminal: Boolean
+    get() = when (this) {
+        is LlmException.Refused,
+        is LlmException.Truncated,
+        is LlmException.NotConfigured,
+        is LlmException.Unauthorized,
+        is LlmException.OutOfCredit,
+        -> true
+        // Model reasoning có thể tiêu hết ngân sách token vào chain-of-thought lần
+        // này nhưng không phải lần sau; mạng và server bận thì đương nhiên tạm thời.
+        is LlmException.EmptyContent,
+        is LlmException.Transport,
+        -> false
+    }

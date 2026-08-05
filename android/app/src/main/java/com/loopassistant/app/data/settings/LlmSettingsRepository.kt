@@ -56,6 +56,7 @@ class LlmSettingsRepository @Inject constructor(
         val fallback = when (stored) {
             LlmProvider.ANTHROPIC -> LlmConfig.anthropic()
             LlmProvider.OPENAI_COMPAT -> LlmConfig.lmStudio()
+            LlmProvider.OPENROUTER -> LlmConfig.openRouter()
         }
         return LlmConfig(
             provider = stored,

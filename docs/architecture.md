@@ -66,8 +66,14 @@ LoopClassifierRepository  (domain — nghiệp vụ)
          ├── AnthropicLlmClient     → /v1/messages
          └── OpenAiCompatLlmClient  → /v1/chat/completions
                ├── LM Studio / Ollama / vLLM  (chạy local, dev)
-               └── Cloudflare Workers AI      (endpoint OpenAI-compatible)
+               ├── Cloudflare Workers AI      (endpoint OpenAI-compatible)
+               └── OpenRouter                 (cùng giao thức, khác chính sách)
 ```
+
+**OpenRouter là một `LlmProvider` riêng, không phải một base URL khác của `OPENAI_COMPAT`.** Nó nói đúng giao thức `chat/completions` nên dùng chung client, nhưng khác ở *chính sách*, và cả hai khác biệt đều hỏng theo kiểu im lặng:
+
+- `isConfigured` miễn API key cho `OPENAI_COMPAT` vì server local không xác thực. Gộp OpenRouter vào đó thì một cấu hình thiếu key vẫn được coi là hợp lệ và mọi lần ghi nhận đều ăn 401. Quy tắc "có cần key không" giờ là thuộc tính `LlmProvider.requiresApiKey`, để lần thêm provider sau phải trả lời câu hỏi đó ngay tại chỗ khai báo.
+- **Structured output ở OpenRouter được hỗ trợ theo từng endpoint chứ không theo model.** Cùng một model id có thể được phục vụ bởi nhiều nhà cung cấp; route trúng nhà không hiểu `json_schema` thì OpenRouter tự hạ xuống `json_object`. Response vẫn HTTP 200 và vẫn là JSON hợp lệ, chỉ là các field không theo schema — lỗi nổ ở tận `parseClassificationResponse` mà không nói được vì sao. Phải gửi `provider.require_parameters = true`, và trường này lại rơi đúng vào bẫy `@EncodeDefault` đã ghi trong `OpenAiDtos.kt`, nên có test khoá hình dạng JSON gửi đi chứ không chỉ khoá kiểu Kotlin.
 
 Ba quyết định đáng ghi lại:
 
@@ -77,7 +83,9 @@ Ba quyết định đáng ghi lại:
 
 **Phân loại chạy nền (WorkManager).** Ghi nhận lưu ngay với `classification = null` rồi enqueue `ClassifyWorker`; kết quả về bằng notification. Cần thiết vì độ trễ nhà cung cấp không kiểm soát được (đo thực tế: một reasoning model 27B chạy local mất 4 phút 44 giây cho một lần phân loại) và vì mất mạng là chuyện bình thường — trước đây lỗi mạng khiến entry mắc kẹt vĩnh viễn ở trạng thái chưa phân loại.
 
-**Cái giá của việc chạy nền: thất bại cũng im lặng.** Hai lưới chắn cho việc đó. Thứ nhất, `LlmException.NotConfigured` tách khỏi `Transport` và được cả hai worker coi là lỗi vĩnh viễn — chưa nhập key thì thử lại bao nhiêu lần cũng vậy, chỉ tốn pin. Thứ hai, màn hình chính hiện băng cảnh báo khi `LlmConfig.isConfigured == false`: đây đúng là trạng thái của lần chạy đầu tiên, và nếu không nói ra thì người dùng chỉ thấy ghi nhận của mình biến mất vào hư không. Sửa Cài đặt xong, nút "Phân loại lại tất cả" kéo lại toàn bộ hàng chờ thay vì bắt chạm từng entry.
+**Cái giá của việc chạy nền: thất bại cũng im lặng.** Hai lưới chắn cho việc đó. Thứ nhất, lỗi vĩnh viễn được tách khỏi lỗi tạm thời và worker `failure()` thay vì `retry()` — chưa nhập key thì thử lại bao nhiêu lần cũng vậy, chỉ tốn pin. Thứ hai, màn hình chính hiện băng cảnh báo khi `LlmConfig.isConfigured == false`: đây đúng là trạng thái của lần chạy đầu tiên, và nếu không nói ra thì người dùng chỉ thấy ghi nhận của mình biến mất vào hư không. Sửa Cài đặt xong, nút "Phân loại lại tất cả" kéo lại toàn bộ hàng chờ thay vì bắt chạm từng entry.
+
+**Danh sách lỗi vĩnh viễn nằm ở đúng một chỗ (`LlmException.isTerminal`), với `when` không có `else`.** Trước đây `ClassifyWorker` và `ReviewWorker` mỗi bên chép tay danh sách đó, và mọi lỗi HTTP đều bị gói thành `Transport` — tức retry được. Nghĩa là một API key sai hoặc một tài khoản hết credit (HTTP 402) sinh ra vòng thử lại vô hạn mà người dùng không hề thấy: entry vẫn nằm im ở hàng chờ, không thông báo, chỉ có pin hao dần. Giờ 401/403 → `Unauthorized`, 402 → `OutOfCredit`, cả hai là vĩnh viễn; 429 và 5xx vẫn retry vì chúng tự hết. `EmptyContent` cố ý ở lại nhóm retry được: reasoning model có thể đốt hết ngân sách token vào chain-of-thought lần này nhưng trả lời bình thường ở lần sau.
 
 **Review theo nhịp cũng chạy bằng WorkManager.** `ReviewWorker` gộp toàn bộ
 entry trong cửa sổ của một cadence thành đúng **một** lệnh gọi SUMMARIZE — hiện
@@ -107,6 +115,34 @@ Chỉ cần 2-3 endpoint, viết thẳng bằng TypeScript trên Worker — khô
 3. **Batch theo thời gian, không real-time cho mọi thứ** — Phân loại loop có thể real-time (cần phản hồi ngay để UX tốt), nhưng tóm tắt/pattern-detect nên gom theo batch (1 lần/ngày hoặc 1 lần/tuần) thay vì chạy ngay mỗi khi có entry mới.
 4. **Giới hạn cứng theo user** — Mỗi device-id có quota (ví dụ 50 lần gọi/ngày) set ở API Gateway, tránh trường hợp 1 user (hoặc bug ở client) làm chi phí tăng đột biến.
 
+#### Đo, chứ không chỉ suy luận
+
+Bốn điểm trên là *ý định*. Cho tới trước bảng `llm_calls` thì không có ý định nào trong số đó từng được kiểm chứng: `TokenUsage` được cả hai client dựng lên đầy đủ rồi bị vứt đi ngay ở repository, không nơi nào đọc `.usage`.
+
+Giờ mỗi lượt gọi thành công ghi một dòng vào `llm_calls` (`shared/schema/llm-call.json`): task, provider, model thật đã trả lời, token vào/ra, token reasoning, token đọc từ cache, chi phí USD, độ trễ đo phía client.
+
+Ba quyết định của bảng này:
+
+- **Bảng riêng, không phải cột trên `loop_entries`.** Một entry có thể được phân loại lại nhiều lần và mỗi lần tốn tiền riêng — cột trên entry chỉ giữ được lần cuối. Migration cũng nhờ đó chỉ là thêm bảng, không backfill, không đụng dữ liệu đang có. Và `loop-entry.json` là hợp đồng dùng chung với worker/D1 sau này, không nên nhét cột kế toán vào.
+- **Ghi ở `LlmClientRouter`, không ở repository.** Router là điểm duy nhất *mọi* lệnh gọi đi qua; đặt ở repository thì lần thêm tác vụ mới sẽ quên, và nút "Kiểm tra kết nối" trong Cài đặt — cũng tốn tiền thật — sẽ không bao giờ được tính.
+- **`costUsd` để `null` chứ không phải `0.0`** khi nhà cung cấp không báo giá (server local, Anthropic). "Chưa đo được" và "miễn phí" là hai sự thật khác nhau; gộp lại thì tổng chi tiêu trong Cài đặt trông như đã đo được trong khi chưa.
+
+Sổ này là **cận dưới**, không phải hoá đơn: một response bị cắt hay bị từ chối vẫn có thể bị tính tiền, nhưng lúc đó `validated()` đã biến nó thành `Result.failure` nên không còn `LlmResponse` để ghi. Con số quyết toán đọc ở dashboard nhà cung cấp — với OpenRouter thì Cài đặt có nút gọi `GET /api/v1/key` để đối chiếu ngay.
+
+`cachedInputTokens` là cột đáng nhìn nhất trong ba cột token: nguyên tắc "system prompt giữ nguyên byte-for-byte" ở mục dưới tới giờ chỉ được tuân theo bằng niềm tin, đây là chỗ đầu tiên nhìn thấy nó có ăn cache thật hay không.
+
+#### Con số đo được (tháng 8/2026, OpenRouter)
+
+Một lần phân loại ≈ 700 token vào + 200 token ra. Với `google/gemini-2.5-flash-lite` ($0.10 / $0.40 trên 1M token) ra khoảng **$0.00018 một entry** — tức $10 credit đủ cho cỡ **55.000 lần phân loại**. Một bản review tuần (≈3.000 vào / 800 ra trên `deepseek/deepseek-chat-v3.1`) khoảng $0.0015.
+
+Kết luận thực tế cho quy mô cá nhân: **chi phí không phải ràng buộc.** Bốn cơ chế ở trên vẫn đúng khi scale lên nhiều người dùng, nhưng với một người dùng thì thứ khan hiếm là *dữ liệu có nhãn đúng* để biết model nào đọc đúng framework — chứ không phải credit. Đó là lý do có `ModelBakeOffTest`: nó replay một bộ transcript đã gắn nhãn tay qua nhiều model và in ra bảng độ chính xác / chi phí / độ trễ, chạy trên `src/test` và tự bỏ qua khi không có `OPENROUTER_API_KEY` để CI không tốn xu nào. Cột đáng nhìn nhất của bảng đó không phải độ chính xác mà là **"hỏng JSON"** — nó là chỗ lộ ra nhà cung cấp nào âm thầm tụt xuống `json_object`.
+
+**Kết quả các lượt chạy nằm ở [`docs/bakeoff/README.md`](bakeoff/README.md)**, không phải ở `build/` — một nhật ký tiến triển mà `./gradlew clean` xoá được thì không phải nhật ký. Harness ghi thẳng vào `docs/bakeoff/`: `runs/*.md` là bảng số máy sinh, `calls.jsonl` là một dòng một lệnh gọi (kể cả lệnh gọi hỏng) để phân tích sau, còn `README.md` là phần diễn giải viết tay.
+
+Mỗi lượt chạy mang ba dấu — `gitSha`, `promptHash`, `fixturesHash` — vì nếu không thì khi lượt sau khá hơn lượt trước, không cách nào biết là nhờ đổi model, nhờ sửa prompt hay nhờ sửa lại nhãn. Prompt và fixture hash riêng vì chúng làm mất tính so sánh theo hai kiểu khác nhau: prompt đổi là đổi *câu hỏi*, nhãn đổi là đổi *đáp án*.
+
+Lượt chạy đầu tiên (run 1, `684215c`) đã trả về đúng loại giá trị mong đợi: nó tìm ra một bug thật trong `classifyResponseJsonSchema()` (strict mode của OpenAI đòi **mọi** property nằm trong `required`, ta chỉ liệt kê 6/8 — hỏng 20/20 trên cả hai model OpenAI), xác nhận `require_parameters` chặn được kịch bản hỏng-im-lặng thật, và cho thấy `classifyMaxTokens = 1024` quá thấp cho model reasoning. Cũng ghi lại được một dự đoán sai: rủi ro cảnh báo trước khi chạy là kiểu union `["string","null"]` bị Gemini từ chối — thực tế Gemini nhận bình thường, thứ hỏng nằm ở chỗ hoàn toàn khác.
+
 ### 3.4 Data layer (Cloudflare)
 
 - **D1 (SQLite tại edge), pay-per-request** — dùng cho sync data cần truy vấn có cấu trúc (timeline theo user, filter theo ngày/loại loop). Vì D1 là SQLite thật, schema thiết kế gần giống hệt Room DB ở client — giảm mismatch giữa local schema và remote schema, dễ maintain hơn so với NoSQL kiểu DynamoDB.
@@ -120,7 +156,7 @@ Chỉ cần 2-3 endpoint, viết thẳng bằng TypeScript trên Worker — khô
 
 | Quy mô | Chi phí ước tính/tháng | Ghi chú |
 |---|---|---|
-| Chỉ mình bạn dùng | gần 0 — vài chục nghìn đồng | Chủ yếu là vài trăm lệnh gọi Haiku, Workers free tier đủ dùng |
+| Chỉ mình bạn dùng | gần 0 — vài nghìn đồng | Đo thật qua OpenRouter: ~$0.00018/entry, tức vài trăm entry một tháng chưa tới $0.05. Workers free tier đủ dùng |
 | ~100 người dùng active | Vài trăm nghìn đến 1-2 triệu đồng | D1/KV vẫn rẻ ở tier thấp, phần lớn chi phí là LLM |
 | ~10,000 người dùng | Cần đánh giá lại — đây là lúc cân nhắc thu phí hoặc giới hạn free tier | Ở quy mô này, chi phí LLM sẽ là phần chi phối, không phải hạ tầng |
 
@@ -183,7 +219,12 @@ loop-assistant/
 │
 ├── docs/
 │   ├── architecture.md               # chính tài liệu này
-│   └── loop-framework.md             # manifesto / triết lý loop
+│   ├── loop-framework.md             # manifesto / triết lý loop
+│   ├── analytics.md                  # phân tích được gì từ dữ liệu loop
+│   └── bakeoff/                      # nhật ký so model qua thời gian
+│       ├── README.md                 #   diễn giải, viết tay
+│       ├── runs/*.md                 #   bảng số, harness tự sinh
+│       └── calls.jsonl               #   một dòng một lệnh gọi, append
 │
 ├── .github/workflows/
 │   ├── android-ci.yml                # build + test APK mỗi PR

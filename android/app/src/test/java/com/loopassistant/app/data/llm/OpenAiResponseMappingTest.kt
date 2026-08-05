@@ -161,4 +161,58 @@ class OpenAiResponseMappingTest {
         assertEquals("", response.text)
         assertTrue(response.validated(structured = true).exceptionOrNull() is LlmException.EmptyContent)
     }
+
+    @Test
+    fun `reads OpenRouter cost and cache accounting`() {
+        // Response thật của OpenRouter: `cost` là số USD đã bị trừ, luôn có sẵn
+        // không cần bật tham số nào, và `prompt_tokens_details.cached_tokens` là
+        // bằng chứng prompt caching có hiệu lực.
+        val response = map(
+            """
+            {
+              "model": "google/gemini-2.5-flash-lite",
+              "choices": [{
+                "index": 0,
+                "message": {"role": "assistant", "content": "{\"isMaintenance\":true}"},
+                "finish_reason": "stop"
+              }],
+              "usage": {
+                "prompt_tokens": 712,
+                "completion_tokens": 183,
+                "total_tokens": 895,
+                "cost": 0.00018,
+                "cost_details": {"upstream_inference_cost": 0.00017},
+                "prompt_tokens_details": {"cached_tokens": 640, "audio_tokens": 0},
+                "completion_tokens_details": {"reasoning_tokens": 0}
+              }
+            }
+            """.trimIndent(),
+        )
+
+        val usage = response.usage!!
+        assertEquals(712, usage.inputTokens)
+        assertEquals(183, usage.outputTokens)
+        assertEquals(640, usage.cachedInputTokens)
+        assertEquals(0.00018, usage.costUsd!!, 1e-9)
+        // OpenRouter trả về slug đã được resolve — đó mới là model tính tiền.
+        assertEquals("google/gemini-2.5-flash-lite", response.modelId)
+    }
+
+    @Test
+    fun `providers that report no price leave cost null rather than zero`() {
+        // LM Studio không có khái niệm tiền. Ghi 0.0 sẽ khiến sổ chi phí cộng ra
+        // "$0.0000" và trông như đã đo được — "chưa đo được" khác "miễn phí".
+        val response = map(
+            """
+            {
+              "model": "local-model",
+              "choices": [{"index": 0, "message": {"content": "ok"}, "finish_reason": "stop"}],
+              "usage": {"prompt_tokens": 10, "completion_tokens": 3}
+            }
+            """.trimIndent(),
+        )
+
+        assertNull(response.usage!!.costUsd)
+        assertNull(response.usage!!.cachedInputTokens)
+    }
 }

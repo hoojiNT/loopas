@@ -4,6 +4,7 @@ import com.loopassistant.app.data.llm.dto.ChatCompletionRequest
 import com.loopassistant.app.data.llm.dto.ChatCompletionResponse
 import com.loopassistant.app.data.llm.dto.ChatMessage
 import com.loopassistant.app.data.llm.dto.JsonSchemaSpec
+import com.loopassistant.app.data.llm.dto.ProviderPreferences
 import com.loopassistant.app.data.llm.dto.ResponseFormat
 import javax.inject.Inject
 
@@ -29,6 +30,10 @@ class OpenAiCompatLlmClient @Inject constructor(
                     json_schema = JsonSchemaSpec(name = request.schemaName, schema = schema),
                 )
             },
+            // Chỉ ràng buộc định tuyến khi thật sự cần schema; với tác vụ text tự
+            // do thì siết provider chỉ làm hẹp lựa chọn mà chẳng được gì.
+            provider = ProviderPreferences()
+                .takeIf { config.provider == LlmProvider.OPENROUTER && request.jsonSchema != null },
         )
 
         return runCatching {
@@ -39,7 +44,7 @@ class OpenAiCompatLlmClient @Inject constructor(
             )
         }.fold(
             onSuccess = { it.toLlmResponse(fallbackModelId = model).validated(request.jsonSchema != null) },
-            onFailure = { Result.failure(LlmException.Transport(it.message ?: "Gọi LLM thất bại", it)) },
+            onFailure = { Result.failure(it.toLlmException()) },
         )
     }
 
@@ -51,6 +56,13 @@ class OpenAiCompatLlmClient @Inject constructor(
     private fun buildHeaders(config: LlmConfig): Map<String, String> = buildMap {
         put("Content-Type", "application/json")
         if (config.apiKey.isNotBlank()) put("Authorization", "Bearer ${config.apiKey}")
+        if (config.provider == LlmProvider.OPENROUTER) {
+            // Attribution, không bắt buộc: OpenRouter dùng để xếp app vào bảng
+            // thống kê công khai của họ. Gắn vào để lượt gọi truy ngược được về
+            // đúng app khi soi lịch sử trên dashboard.
+            put("HTTP-Referer", "https://github.com/hoojiNT/loopas")
+            put("X-Title", "Loop Assistant")
+        }
     }
 }
 
@@ -67,6 +79,8 @@ internal fun ChatCompletionResponse.toLlmResponse(fallbackModelId: String): LlmR
                 inputTokens = it.prompt_tokens,
                 outputTokens = it.completion_tokens,
                 reasoningTokens = it.completion_tokens_details?.reasoning_tokens,
+                cachedInputTokens = it.prompt_tokens_details?.cached_tokens,
+                costUsd = it.cost,
             )
         },
     )

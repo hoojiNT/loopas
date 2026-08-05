@@ -106,6 +106,62 @@ class MigrationTest {
     }
 
     @Test
+    fun migrate3To4_addsLedgerWithoutTouchingUserData() {
+        helper.createDatabase(TEST_DB, 3).use { db ->
+            db.execSQL(
+                """
+                INSERT INTO loop_entries
+                    (id, createdAt, rawTranscript, loopId, loopType, interventionLevel,
+                     stateRetained, hasFeedbackSignal, adjustsBasedOnFeedback,
+                     summary, classifiedByModel, source)
+                VALUES
+                    ('entry-1', 1000, 'Tập gym đều', NULL, 'GROWTH', NULL,
+                     1, 1, 1, 'Có tăng tạ dần', 'claude-haiku-4-5', 'LLM')
+                """.trimIndent(),
+            )
+            db.execSQL(
+                """
+                INSERT INTO loop_reviews
+                    (id, cadence, periodStart, periodEnd, createdAt, entryCount, summary, generatedByModel)
+                VALUES
+                    ('review-1', 'WEEKLY', 0, 1000, 1000, 1, 'Tuần này ổn', 'claude-sonnet-4-5')
+                """.trimIndent(),
+            )
+        }
+
+        val db = helper.runMigrationsAndValidate(TEST_DB, 4, true, MIGRATION_3_4)
+
+        db.query("SELECT rawTranscript FROM loop_entries").use {
+            assertTrue(it.moveToFirst())
+            assertEquals("Tập gym đều", it.getString(0))
+        }
+        db.query("SELECT summary FROM loop_reviews").use {
+            assertTrue(it.moveToFirst())
+            assertEquals("Tuần này ổn", it.getString(0))
+        }
+
+        // Sổ mới rỗng và KHÔNG được backfill: những lượt gọi trước v4 không lưu
+        // token lẫn giá ở đâu cả, bịa ra ước lượng cho chúng sẽ làm hỏng đúng thứ
+        // bảng này sinh ra để phục vụ.
+        db.query("SELECT COUNT(*) FROM llm_calls").use {
+            assertTrue(it.moveToFirst())
+            assertEquals(0, it.getInt(0))
+        }
+
+        // costUsd nullable là có chủ đích — server local không báo tiền, và "chưa
+        // đo được" phải phân biệt được với "miễn phí".
+        db.execSQL(
+            "INSERT INTO llm_calls (id, createdAt, task, provider, modelId, inputTokens, " +
+                "outputTokens, reasoningTokens, cachedInputTokens, costUsd, latencyMs) " +
+                "VALUES ('c1', 1000, 'CLASSIFY', 'OPENAI_COMPAT', 'local', 10, 5, NULL, NULL, NULL, 42)",
+        )
+        db.query("SELECT costUsd FROM llm_calls").use {
+            assertTrue(it.moveToFirst())
+            assertTrue(it.isNull(0))
+        }
+    }
+
+    @Test
     fun migrate1To2_enforcesUniqueNormalizedLabel() {
         helper.createDatabase(TEST_DB, 1).close()
         val db = helper.runMigrationsAndValidate(TEST_DB, 2, true, MIGRATION_1_2)
