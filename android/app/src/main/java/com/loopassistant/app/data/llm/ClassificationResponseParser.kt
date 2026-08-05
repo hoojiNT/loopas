@@ -7,6 +7,8 @@ import com.loopassistant.app.domain.loop.InterventionLevel
 import com.loopassistant.app.domain.loop.LoopClassification
 import com.loopassistant.app.domain.loop.LoopType
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -22,7 +24,7 @@ fun parseClassificationResponse(
     json: Json,
     response: LlmResponse,
 ): Result<ClassificationOutcome> = runCatching {
-    val element = json.parseToJsonElement(response.text).jsonObject
+    val element = json.parseToJsonElement(response.text).unwrapSingletonArray().jsonObject
     val isMaintenance = element.getValue("isMaintenance").jsonPrimitive.boolean
     val criteria = GrowthLoopCriteria(
         stateRetained = element.getValue("stateRetained").jsonPrimitive.boolean,
@@ -54,6 +56,23 @@ fun parseClassificationResponse(
         matchedLoopId = element.nullableString("matchedLoopId"),
     )
 }
+
+/**
+ * `[{...}]` bọc quanh một object là câu trả lời đúng bị gói sai hình dạng, nên bóc
+ * ra thay vì vứt cả phán quyết đi.
+ *
+ * Không phải chiều một model cụ thể: đây là kiểu hỏng của model nhỏ tự sinh JSON
+ * mà không có structured output ép hình dạng, tức đúng cấu hình LM Studio /
+ * Ollama mà app có hỗ trợ. Bake-off đo được `gpt-oss-20b` làm vậy 7 lần ở run 3
+ * và 10 lần ở run 4 — lặp lại y hệt qua hai bộ fixture khác nhau, nên là đặc tính
+ * chứ không phải nhiễu.
+ *
+ * CHỈ mảng đúng một phần tử. Mảng nhiều phần tử nghĩa là model hiểu sang việc
+ * khác (phân loại nhiều entry một lúc chẳng hạn); đoán lấy phần tử đầu là im lặng
+ * gán nhầm phán quyết, tệ hơn hẳn một lệnh gọi hỏng rồi thử lại.
+ */
+private fun JsonElement.unwrapSingletonArray(): JsonElement =
+    (this as? JsonArray)?.singleOrNull() ?: this
 
 /** Trả null cho cả ba trường hợp: thiếu key, JSON null, và chuỗi rỗng */
 private fun JsonObject.nullableString(key: String): String? =
