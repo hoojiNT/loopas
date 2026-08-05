@@ -18,7 +18,9 @@ import com.loopassistant.app.domain.loop.ClassificationOutcome
 import com.loopassistant.app.domain.loop.Loop
 import com.loopassistant.app.domain.loop.LoopClassifierRepository
 import com.loopassistant.app.domain.loop.LoopEntryRepository
+import com.loopassistant.app.domain.loop.LoopReference
 import com.loopassistant.app.domain.loop.LoopRepository
+import com.loopassistant.app.domain.loop.resolveLoopReference
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import java.util.concurrent.TimeUnit
@@ -113,18 +115,20 @@ class ClassifyWorker @AssistedInject constructor(
     }
 
     /**
-     * Chỉ tin `matchedLoopId` khi id đó thật sự nằm trong danh sách vừa gửi đi —
-     * model có thể bịa ra id, và một tham chiếu hỏng còn tệ hơn một loop trùng.
+     * Quyết định thuộc [resolveLoopReference] ở `domain/`; ở đây chỉ còn phần chạm
+     * DB. Tách vậy để bake-off chấm được đúng lớp phòng vệ này thay vì chỉ chấm
+     * response thô — xem `docs/bakeoff/README.md`.
      */
     private suspend fun resolveLoop(
         outcome: ClassificationOutcome,
         activeLoops: List<Loop>,
-    ): Loop? {
-        val matched = outcome.matchedLoopId?.let { id -> activeLoops.firstOrNull { it.id == id } }
-        if (matched != null) return matched
-
-        return outcome.loopLabel
-            .takeIf { it.isNotBlank() }
-            ?.let { loopRepository.findOrCreateByLabel(it) }
+    ): Loop? = when (
+        val reference = resolveLoopReference(outcome.matchedLoopId, outcome.loopLabel, activeLoops)
+    ) {
+        is LoopReference.Matched -> reference.loop
+        // Tra toàn bộ DB chứ không riêng activeLoops: một loop đã archive vẫn giữ
+        // chỗ nhãn của nó, tạo trùng lên trên là sinh ra hai loop cùng tên.
+        is LoopReference.ByLabel -> loopRepository.findOrCreateByLabel(reference.label)
+        LoopReference.None -> null
     }
 }
