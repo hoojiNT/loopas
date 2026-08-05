@@ -293,7 +293,7 @@
   {
     "id": "cluster-label-case-variant",
     "transcript": "Đọc Sách Kỹ Thuật tối nay được 30 trang, ghi lại ba ý chính rồi thử áp dụng luôn vào code hôm sau.",
-    "note": "Nhãn trong entry khác hoa/thường so với nhãn loop đã có. Model phải khớp được; nếu nó trả null thì Loop.normalizeLabel ở client mới phải đỡ, và đó là lớp thứ hai chứ không phải lớp đầu.",
+    "note": "Hai câu hỏi trong một fixture. Gom cụm: nhãn trong entry khác hoa/thường so với nhãn loop đã có, model phải khớp được; nếu nó trả null thì Loop.normalizeLabel ở client mới phải đỡ, và đó là lớp thứ hai chứ không phải lớp đầu. Phân loại: có carry over (ghi lại ba ý chính rồi dùng tới), nhưng 'thử áp dụng' KHÔNG phải một phép đo — không có bằng chứng nào nói việc áp dụng có tác dụng, nên không có tín hiệu phản hồi để mà điều chỉnh theo. Cùng hình dạng với decay-selfhelp-books và decay-notes-never-reopened.",
     "activeLoops": [
       { "id": "loop-read", "label": "đọc sách kỹ thuật" },
       { "id": "loop-gym", "label": "Tập gym" }
@@ -301,9 +301,9 @@
     "expected": {
       "isMaintenance": false,
       "stateRetained": true,
-      "hasFeedbackSignal": true,
-      "adjustsBasedOnFeedback": true,
-      "interventionLevel": null,
+      "hasFeedbackSignal": false,
+      "adjustsBasedOnFeedback": false,
+      "interventionLevel": "STRUCTURE",
       "matchedLoopId": "loop-read"
     }
   },
