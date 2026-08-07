@@ -18,6 +18,9 @@ lượt trước như thể là kết quả của lượt sau.
 Các biến điều khiển: `BAKEOFF_MODELS`, `BAKEOFF_FIXTURES` (lọc theo tiền tố id),
 `BAKEOFF_REPEATS`, `BAKEOFF_LOOP_SCALE`, `BAKEOFF_BUDGET_USD`.
 
+Đẩy `BAKEOFF_LOOP_SCALE` cao hơn 30 thì phải viết thêm distractor trước —
+guard test nói thẳng ra fixture nào đệm không nổi, thay vì lặng lẽ đệm thiếu.
+
 ```
 docs/bakeoff/
 ├── README.md      ← file này. Diễn giải, viết tay.
@@ -717,6 +720,74 @@ là biên độ chưa đo được sạch.
    nghĩa — có lẽ bằng cách khai báo tay danh sách cấm cho từng fixture.
 4. `gpt-oss-20b` bị cắt token 9 lần ở 4096. Trần đã rộng gấp 4 lần lúc đầu mà vẫn
    không đủ, nên đây là model tiêu token vô hạn chứ không phải trần hẹp.
+
+---
+
+## Run 6 — dự đoán, viết trước khi chạy
+
+Ba việc đầu của danh sách trên **không độc lập** như cách nó được viết ra, nên
+run 6 làm cả ba cùng lúc chứ không lần lượt:
+
+- Việc 3 (distractor hỏng) làm bẩn đúng con số mà việc 1 nhắm tới. Sửa việc 1
+  trước là tự chỉnh theo một hiện vật của fixture.
+- Việc 2 đổi `promptHash` kiểu gì cũng cắt đứt so sánh với run 3–5, nên đây là
+  ranh giới baseline mới dù có muốn hay không.
+- Và việc 1 hoá ra **không phải một bug để sửa**. Đọc lại `calls.jsonl` của 5b:
+  cả 8 ca `INVENTED → CORRECT` lẫn 2 ca `INVENTED → WRONG_MATCH` đều cùng một
+  hình dạng — id rác kèm một nhãn trùng khít một loop có thật. Không có tín hiệu
+  cục bộ nào phân biệt được chúng. Đây là một **đánh đổi**, và 8:2 trên n=10 thì
+  quá mỏng để chọn mù.
+
+Nên thay vì chọn, run 6 **đo cả ba chính sách trong cùng một lượt**: cùng bộ
+response thô, chỉ khác hàm thuần chấm sau đó. Phép so sánh này nằm gọn trong một
+lượt chạy nên nó **miễn nhiễm** với việc hai hash vừa đổi.
+
+Đổi so với run 5:
+
+| | |
+|---|---|
+| `LoopReference` | tách `AfterInventedId` khỏi `ByLabel` — id bịa và id null không còn là một |
+| Chính sách | `InventedIdPolicy`: `TRUST_LABEL` (đang ship) / `NEW_LOOP` / `TRUST_LABEL_WHEN_SHORT` (ngưỡng 8) |
+| Báo cáo | một bảng "sau app" mỗi chính sách, **cộng ma trận chuyển thô → sau app** do máy sinh |
+| Prompt | định nghĩa `hasFeedbackSignal`: áp dụng là HÀNH ĐỘNG, không phải bằng chứng → `promptHash` đổi khỏi `67027833` |
+| Fixture | thêm `bannedDistractorLabels` cho 3 fixture → `fixturesHash` **7a60b993** (cũ `a5ea9252`) |
+| Distractor | pool 30 → **36**, đủ đệm tới 30 sau khi lọc → `distractorsHash` **aa1e2ff1** (cũ `d1b91b85`) |
+| Quy mô | chạy **ba** lượt: 0, **12**, 30 — mốc 12 là điểm mục "Hạn chế" tự ghi là chưa ai đo |
+
+Nhãn `cluster-label-case-variant` **giữ nguyên DECAY**. Run 5 sai ở cách áp luật
+(5/18 không phải "quá nửa"), không phải ở nội dung — và giờ prompt đã định nghĩa
+thì bất đồng 12/19 trở thành một dự đoán kiểm chứng được chứ không còn là chỗ mờ.
+
+### Dự đoán
+
+- **S.** `cluster-label-case-variant` **rời khỏi top-5 fixture khó**. Đây là phép
+  thử trực tiếp cho giả thuyết "bất đồng này là chỗ prompt chưa định nghĩa, không
+  phải model kém". Nếu nó vẫn đứng đó thì giả thuyết sai, và lúc đó phải bỏ hẳn
+  fixture chứ không sửa nhãn lần thứ ba.
+- **T.** Khớp nhầm ở quy mô 30 **giảm mạnh** so với 5 ca của 5b — dự đoán 1–2 ca,
+  vì 4/5 ca cũ đến từ cặp `maintenance-dishes` × "Nấu ăn cuối tuần" giờ đã bị lọc.
+  Đây cũng là lời thú nhận rằng con số 1.1% của 5b phần lớn là hiện vật.
+- **U.** `TRUST_LABEL` ở **quy mô 0 và 12** tốt hơn hoặc bằng hai chính sách kia;
+  ở **quy mô 30** nó thua `NEW_LOOP` ở cột khớp nhầm nhưng vẫn hơn ở cột khớp
+  đúng. Tức: không có chính sách nào thắng ở mọi quy mô, và đó chính là lý do
+  `TRUST_LABEL_WHEN_SHORT` tồn tại.
+- **V.** `TRUST_LABEL_WHEN_SHORT` (ngưỡng 8) cho ra kết quả **giống hệt**
+  `TRUST_LABEL` ở quy mô 0 và giống hệt `NEW_LOOP` ở quy mô 30 — ngưỡng 8 nằm
+  ngoài cả hai. Nên lượt 12 là lượt **duy nhất** nó nói được điều gì riêng, và nếu
+  ở đó nó cũng trùng khít một trong hai thì ngưỡng đang đặt sai chỗ.
+- **W.** Ma trận chuyển tái tạo được con số run 5b đã đếm tay dưới `TRUST_LABEL`.
+  Không đúng y hệt — distractor đã đổi nên số ca sẽ khác — nhưng hình dạng phải
+  còn: `INVENTED → CORRECT` nhiều hơn `INVENTED → WRONG_MATCH`, và ô thứ hai khác 0
+  ở quy mô 30. Nếu ô đó bằng 0 thì hoặc distractor mới quá dễ, hoặc bảng đang
+  chấm sai.
+- **X.** Tổng khớp nhầm ở quy mô 12 **lớn hơn 0 nhưng nhỏ hơn quy mô 30**. Đây là
+  con số nói được hình dạng đường cong mà hai điểm của run 4 và 5 không nói được.
+- **Y.** loopType không tụt ở quy mô 12 với sáu model, và `gpt-5-nano` **lại tụt**
+  — nó đã tụt 8 điểm từ 0 lên 30 ở run 5, nên ở 12 phải thấy khoảng nửa mức đó
+  nếu hiệu ứng "danh sách dài rỉ sang phần phán quyết" là thật và đơn điệu.
+
+Ước tính: 7 model × 26 fixture × 3 lượt = **546 lệnh gọi** mỗi quy mô.
+~$0.25 + ~$0.27 + ~$0.28 = **~$0.80**. Trần $0.50 giữ nguyên cho *từng* lượt.
 
 ## Hạn chế của chính phép đo
 
