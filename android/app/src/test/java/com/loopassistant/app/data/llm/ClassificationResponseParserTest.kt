@@ -124,6 +124,39 @@ class ClassificationResponseParserTest {
     }
 
     @Test
+    fun `object wrapped in a one-element array is unwrapped`() {
+        // Kiểu hỏng đo được ở bake-off: gpt-oss-20b trả `[{...}]` 7 lần ở run 3 và
+        // 10 lần ở run 4. Cùng kiểu hỏng với model nhỏ chạy local, vốn là cấu hình
+        // app có hỗ trợ — nên đỡ ở parser chứ không loại model.
+        val outcome = parse(
+            """
+            [{"isMaintenance":false,"stateRetained":true,"hasFeedbackSignal":true,
+              "adjustsBasedOnFeedback":true,"loopLabel":"chạy bộ","summary":"y"}]
+            """.trimIndent(),
+        ).getOrThrow()
+
+        assertEquals(LoopType.GROWTH, outcome.classification.loopType)
+        assertEquals("chạy bộ", outcome.loopLabel)
+    }
+
+    @Test
+    fun `array of several objects still fails`() {
+        // Nhiều phần tử nghĩa là model hiểu sang việc khác. Lấy bừa phần tử đầu là
+        // im lặng gán nhầm phán quyết cho entry — tệ hơn hẳn một lần hỏng rồi
+        // ClassifyWorker thử lại.
+        assertTrue(
+            parse(
+                """
+                [{"isMaintenance":false,"stateRetained":true,"hasFeedbackSignal":true,
+                  "adjustsBasedOnFeedback":true,"loopLabel":"a","summary":""},
+                 {"isMaintenance":true,"stateRetained":false,"hasFeedbackSignal":false,
+                  "adjustsBasedOnFeedback":false,"loopLabel":"b","summary":""}]
+                """.trimIndent(),
+            ).isFailure,
+        )
+    }
+
+    @Test
     fun `malformed json fails rather than throwing`() {
         assertTrue(parse("not json at all").isFailure)
     }

@@ -4,9 +4,19 @@ Sổ theo dõi việc chọn model cho tác vụ phân loại loop. Mỗi lượ
 bộ transcript đã gắn nhãn tay qua nhiều model rồi chấm điểm — đây là chỗ ghi lại
 kết quả đó **tiến triển thế nào theo thời gian**, chứ không chỉ kết quả lần cuối.
 
-Chạy: `./gradlew :app:testDebugUnitTest --tests '*ModelBakeOffTest'` từ `android/`.
-Không có `OPENROUTER_API_KEY` (trong `local.properties`, đã gitignored) thì test
-tự bỏ qua, nên `./gradlew build` của CI không tốn xu nào.
+Chạy: `./gradlew :app:testDebugUnitTest --tests '*ModelBakeOffTest' -Pbakeoff` từ
+`android/`. Không có `OPENROUTER_API_KEY` (trong `local.properties`, đã gitignored)
+thì test tự bỏ qua, nên `./gradlew build` của CI không tốn xu nào.
+
+**Lượt chạy thứ hai trong ngày phải thêm `--rerun`.** Biến môi trường không phải
+input mà Gradle theo dõi, nên đổi `BAKEOFF_LOOP_SCALE` mà code không đổi thì task
+được coi là UP-TO-DATE và **im lặng không chạy gì cả** — `BUILD SUCCESSFUL in
+562ms`, không báo cáo mới, không dòng JSONL mới. Đã dính đúng một lần khi chạy
+run 5b, và nguy hiểm nằm ở chỗ nếu không kiểm tra `runs/` thì rất dễ đọc bảng của
+lượt trước như thể là kết quả của lượt sau.
+
+Các biến điều khiển: `BAKEOFF_MODELS`, `BAKEOFF_FIXTURES` (lọc theo tiền tố id),
+`BAKEOFF_REPEATS`, `BAKEOFF_LOOP_SCALE`, `BAKEOFF_BUDGET_USD`.
 
 ```
 docs/bakeoff/
@@ -17,6 +27,30 @@ docs/bakeoff/
 
 Số do máy sinh, diễn giải do người viết. Gộp hai thứ vào một file thì lượt chạy
 sau ghi đè mất phần diễn giải.
+
+## Mốc
+
+Đọc theo lượt chạy, không theo ngày — mục này chỉ để tìm đường vào.
+
+- **04/08** — [Run 1](#run-1--baseline-2026-08-04-684215c): baseline. Tìm ra bug
+  schema (`required` thiếu key nullable) và trần token 1024 quá chặt.
+- **05/08 sáng** — [Run 2](#run-2--cùng-prompt-cùng-nhãn-kết-quả-khác-hẳn-2026-08-05-cd86dad-dirty):
+  cùng prompt cùng nhãn mà kết quả khác hẳn run 1. Kết luận số một của cả nhật ký:
+  *không kết luận gì từ một lượt chạy*.
+- **05/08 chiều** — [Run 3](#run-3--kết-quả-hai-bug-chết-hẳn-hai-dự-đoán-chết-theo-2026-08-05-defe012):
+  ba bug chết hẳn, hai model OpenAI từ hỏng 20/20 xuống 0 lỗi. Phát hiện giá của
+  việc suy luận: `gpt-5-nano` sinh gấp 22 lần token cho cùng một câu hỏi.
+- **05/08 tối** — [Run 4](#run-4--kết-quả-gom-cụm-gần-như-không-hỏng-2026-08-05-fa24d28):
+  con số đầu tiên cho bước gom cụm. Model **bóp méo một danh sách có thật** chứ
+  không bịa từ hư không.
+- **05/08 khuya** — [Run 5](#run-5--kết-quả-lớp-phòng-vệ-không-còn-thuần-là-phòng-vệ-2026-08-05-0f948a0):
+  đo chính lớp phòng vệ của app, ở hai quy mô danh sách. Ở quy mô 30 nó **vừa cứu
+  vừa phá**. Và một lần sửa nhãn fixture sai hướng, ghi lại nguyên vẹn.
+
+Sáu lượt bake-off cộng lại tiêu **$0.9798**. Credit OpenRouter đi từ $10.0000
+xuống $8.9844, tức **$1.0156** — chênh $0.036 là tiền của những lần bấm "kiểm tra
+kết nối" trong Settings, đúng như thiết kế: `LlmClientRouter` tính tiền mọi lệnh
+gọi, kể cả lệnh gọi không phải bake-off.
 
 ## Đọc bảng thế nào
 
@@ -487,6 +521,203 @@ là bảng đầu tiên không có model nào bị bug của ta loại khỏi cu
 
 ---
 
+## Run 5 — dự đoán, viết trước khi chạy
+
+Lượt đầu tiên chạy **hai lần**: 5a giữ nguyên quy mô cũ, 5b đẩy danh sách loop lên
+30. Cùng code, cùng nhãn, khác đúng một biến.
+
+Đổi so với run 4:
+
+| | |
+|---|---|
+| Model | 8 → **7**, bỏ `qwen3.7-flash` (60/60 rồi 78/78 lỗi 404) |
+| Parser | bóc `[{...}]` một phần tử — nhắm thẳng vào 10 lỗi JsonArray của `gpt-oss-20b` |
+| Nhãn | `cluster-label-case-variant` sửa thành DECAY/STRUCTURE → `fixturesHash` **a5ea9252** (cũ `dad10a93`) |
+| Bảng mới | "Gom cụm loop — SAU khi app xử lý", và cột `$/đáp án` |
+| 5b | `BAKEOFF_LOOP_SCALE=30`, distractor `d1b91b85` |
+
+`promptHash` giữ nguyên `67027833` qua cả run 3, 4, 5 — **câu hỏi** không đổi từ
+run 3 tới giờ, chỉ đáp án và cách chấm đổi.
+
+### 5a — quy mô cũ
+
+- **K.** `gpt-oss-20b` mất sạch lỗi `JsonArray is not a JsonObject`: 10 → **0**.
+  Đây là dự đoán về code của ta nên gần như chắc; nếu sai thì hình dạng nó trả về
+  không phải `[{...}]` mà là thứ khác, và cái đó mới đáng đọc.
+- **L.** Bảng "sau khi app xử lý" **tốt hơn** bảng thô, khớp đúng **≥99%**. Cụ thể
+  ba ca INVENTED và bốn ca MISSED của run 4 phần lớn được cứu, vì `loopLabel` model
+  đặt thường vẫn đúng ngay cả khi id nó chọn thì sai.
+- **M.** `cluster-label-case-variant` **rời khỏi** top-5 fixture khó. Nếu nó vẫn
+  đứng đó thì nhãn mới cũng sai, hoặc fixture mơ hồ theo một kiểu khác mà tôi chưa
+  thấy — và lúc đó phải bỏ hẳn fixture chứ không sửa nhãn lần thứ ba.
+- **N.** Cột `$/đáp án` gần bằng `/entry` với `gpt-5-mini` và `gpt-5-nano` (0 lỗi
+  suốt run 3 và 4), nhưng chênh thấy rõ ở `llama-4-scout` và `gemini-2.5-flash-lite`.
+  `gemini` vẫn rẻ nhất bảng **kể cả sau khi tính thuế ~5% JSON đứt**.
+
+### 5b — 30 loop mỗi lệnh gọi
+
+- **O.** Bịa id **tăng** nhưng vẫn dưới 5%, tức tăng **dưới tuyến tính** so với 15
+  lần số loop. Cơ chế "bóp méo một danh sách có thật" nói rủi ro đi theo độ dài
+  danh sách, nhưng chép đúng vẫn là việc dễ với model.
+- **P.** **Khớp nhầm > 0** — dự đoán đáng lo nhất của cả lượt. Ở quy mô 2 nó bằng 0
+  trên 624 lệnh gọi, nhưng đó là 0 trong điều kiện mỗi lệnh gọi chỉ có 2 ứng viên.
+  Thêm dự đoán về *chỗ* nó xảy ra: chủ yếu ở 20 fixture cũ vốn đáng lẽ tạo loop
+  mới, chứ không phải ở 6 fixture cluster. Đây là ca `resolveLoopReference` không
+  đỡ được, nên nó là con số quyết định xem có cần lớp phòng vệ thứ ba hay không.
+- **Q.** loopType **không** tụt đáng kể. Danh sách loop chỉ phục vụ bước 4 của
+  prompt, không liên quan tới ba tiêu chí. Nếu nó tụt thật thì phát hiện đó nói về
+  *prompt* — danh sách dài làm nhiễu cả phần phán quyết — chứ không nói về gom cụm.
+- **R.** Chi phí mỗi lệnh gọi tăng **30–50%**: danh sách nằm ở user message nên
+  không hưởng prompt caching, đúng theo thiết kế đã ghi ở mục "Prompt caching" của
+  `CLAUDE.md`. Độ trễ tăng ít hơn nhiều so với chi phí.
+
+Ước tính: mỗi lượt 26 × 7 × 3 = **546 lệnh gọi**. 5a **~$0.22**, 5b **~$0.32**,
+tổng **~$0.54**. Trần $0.50 giữ nguyên cho *từng* lượt.
+
+## Run 5 — kết quả: lớp phòng vệ không còn thuần là phòng vệ (2026-08-05, `0f948a0`)
+
+[5a — quy mô cũ](runs/2026-08-05-r1785939327.md) · [5b — 30 loop](runs/2026-08-05-r1785946398.md)
+Mỗi lượt 7 model × 26 fixture × 3 lượt = **546 lệnh gọi**. $0.2485 + $0.2624 =
+**$0.5109**. `promptHash 67027833` (giống run 3, 4), `fixturesHash a5ea9252`.
+
+> Báo cáo 5b ghi commit `0f948a0-dirty`. Cờ dirty là thật nhưng vô hại: lúc 5b
+> khởi động, kết quả của 5a còn chưa commit. Code chạy đúng bằng `0f948a0`.
+
+### Phát hiện chính, và nó không nằm trong dự đoán nào
+
+Ở quy mô 30 loop, `resolveLoopReference` **vừa cứu vừa phá**:
+
+| Thô → sau app | Số lần |
+|---|---|
+| CORRECT → CORRECT | 455 |
+| **INVENTED → CORRECT** | **8** |
+| WRONG_MATCH → WRONG_MATCH | 5 |
+| **INVENTED → WRONG_MATCH** | **2** |
+
+Tám lần nó làm đúng việc được giao. Nhưng **hai lần nó biến một id bịa thành một
+tham chiếu sai**: `gemini` bịa id ở `maintenance-dishes` với nhãn "Nấu ăn cuối
+tuần", bước tra nhãn tìm thấy đúng loop mang tên đó trong danh sách, và entry rửa
+bát bị gắn vào loop nấu ăn.
+
+Nên tổng khớp nhầm **tăng** sau khi app xử lý: 5 → **7**. Câu chú thích tôi tự
+viết cho bảng mới — "chênh lệch giữa hai bảng chính là phần lỗi mà lớp phòng vệ
+cứu được" — đúng ở quy mô 2 và **sai ở quy mô 30**.
+
+Lý do thì hiển nhiên sau khi thấy: **bước tra nhãn tự nó cũng là một cơ chế
+khớp**, và ở danh sách dài nó mắc đúng cái lỗi mà nó sinh ra để chặn, chỉ đổi
+đường đi từ id sang nhãn. `resolveLoop` được viết với giả định ngầm rằng nhãn thì
+đáng tin hơn id. Ở quy mô 2 giả định đó đúng; ở quy mô 30 thì không.
+
+### Chấm điểm tám dự đoán: bốn đúng, hai sai, hai đúng một nửa
+
+**K — SAI.** `gpt-oss-20b` không về 0 lỗi hình dạng JSON: 10 → **7**. Bóc mảng
+cứu được vài ca, nhưng 6 ca còn lại là `[<literal>]` — mảng bọc một giá trị vô
+nghĩa — nên bóc ra chỉ đổi thông báo từ `JsonArray` sang `JsonLiteral`. Kèm phát
+hiện ngoài dự đoán: nó **bị cắt token 1 → 9 lần** dù request không đổi gì, và chỉ
+trả lời được 55/78 lệnh gọi so với 65/78 ở run 4. Đây là biến động của nhà cung
+cấp phía sau OpenRouter, không phải của ta — và nó nói `gpt-oss-20b` không đủ ổn
+định để kết luận gì về nó qua một lượt chạy.
+
+**L — ĐÚNG.** Ở 5a bảng sau-app đạt **474/475 = 99.8%**: 1 ca INVENTED được cứu,
+1 ca MISSED thì không.
+
+**M — SAI, và đây là chỗ tự phê nặng nhất của lượt này.** Xem mục dưới.
+
+**N — ĐÚNG.** Thuế JSON hiện ra rõ ở cột `$/đáp án`: `gpt-oss-20b` +36%,
+`mistral-nemo` ×3, `gemini` +9%. Ba model 0 lỗi thì hai cột bằng nhau.
+
+**O — ĐÚNG.** Bịa id **0.41% → 2.1%** (gộp hai lượt quy mô 2: 4/970; quy mô 30:
+10/470). Khoảng 5 lần, cho danh sách dài gấp 15 lần — **dưới tuyến tính**, và vẫn
+dưới ngưỡng 5%.
+
+**P — ĐÚNG, cả vế phụ.** Khớp nhầm từ **0/1119** (run 4 + 5a cộng lại) lên
+**5/470**. Và đúng như đã đoán, cả 5 ca đều rơi vào **fixture cũ vốn đáng lẽ tạo
+loop mới**, không ca nào ở 6 fixture cluster: `maintenance-dishes` ×3,
+`maintenance-sleep`, `decay-piano-sunk-cost`.
+
+**Q — ĐÚNG VỚI SÁU MODEL, SAI VỚI MỘT.** Bỏ fixture nhãn tranh cãi ra, 5a → 5b:
+
+| Model | 5a | 5b |
+|---|---|---|
+| gemini-2.5-flash-lite | 100% | 100% |
+| gpt-5-mini | 100% | 100% |
+| gpt-oss-20b | 100% | 98.3% |
+| deepseek-v4-flash | 93.3% | 96.0% |
+| llama-4-scout | 97.2% | 95.7% |
+| **gpt-5-nano** | **94.7%** | **86.7%** |
+
+`gpt-5-nano` mất 8 điểm trên cùng 75 lệnh gọi. Danh sách loop chỉ phục vụ bước 4
+của prompt, nhưng với model yếu nhất bảng nó **rỉ sang cả phần phán quyết**. Hai
+model mạnh nhất không suy suyển. Đây là lý do thứ hai để không đọc "độ chính xác"
+như một con số của riêng model: nó là con số của model *ở một độ dài ngữ cảnh*.
+
+**R — ĐÚNG VỚI MODEL THƯỜNG, SAI VỚI MODEL SUY LUẬN.** Token vào tăng ~50%
+(683 → 1025 với gemini). Chi phí: `gemini` +32%, `gpt-oss-20b` +37%,
+`mistral-nemo` +44%, `llama-4-scout` +36% — đúng khoảng 30–50% đã đoán. Nhưng
+`gpt-5-mini` **+0.4%** và `gpt-5-nano` **+0.5%**: token suy luận ở đầu ra áp đảo
+tới mức thêm 378 token vào là nhiễu. Model suy luận miễn nhiễm với độ dài danh
+sách về mặt giá — và đó là điều duy nhất chúng rẻ hơn.
+
+### Nhãn tôi "sửa" ở run 5 là sửa sai
+
+`cluster-label-case-variant` không rời top-5 như dự đoán M. Nó **leo lên hạng
+nhất**: 12/19 model trả lời được đã sai loopType ở 5a, tệ hơn hẳn 5/18 lúc còn
+mang nhãn cũ.
+
+Và toàn bộ phần "tụt điểm" của bảng 5a là **đúng một fixture này**. Bỏ nó ra thì
+run 4 và 5a gần như trùng khít:
+
+| Model | run 4 | 5a |
+|---|---|---|
+| gemini-2.5-flash-lite | 100% | 100% |
+| gpt-5-mini | 100% | 100% |
+| gpt-oss-20b | 100% | 100% |
+| llama-4-scout | 97.1% | 97.2% |
+| mistral-nemo | 81.2% | 82.4% |
+| gpt-5-nano | 88.0% | 94.7% |
+| deepseek-v4-flash | 97.3% | 93.3% |
+
+Sai lầm nằm ở chỗ áp luật. Nhật ký này có luật *"fixture nào bị nhiều model cùng
+sai thì nghi ngờ đầu tiên phải là nhãn của mình sai"*, và tôi áp nó vào một
+fixture có **5/18 sai — tức 72% model ĐỒNG Ý với nhãn cũ**. Đó là bằng chứng ủng
+hộ nhãn, không phải chống lại nó. Luật thiếu ngưỡng, và thiếu ngưỡng thì nó biện
+minh được cho việc sửa bất kỳ đáp án nào về phía thiểu số.
+
+**Luật viết lại:** chỉ nghi nhãn của mình khi **quá nửa** số model trả lời được
+cùng sai. Dưới mức đó, một fixture khó là một fixture khó.
+
+Còn về nội dung: framework định nghĩa `hasFeedbackSignal` là *"tín hiệu phản hồi
+thật, là bằng chứng chứ không phải cảm giác chủ quan"*. Transcript nói "thử áp
+dụng luôn vào code hôm sau" mà không nói kết quả ra sao. Theo mặt chữ thì đó chưa
+phải bằng chứng; 12/19 model đọc ngược lại. **Bất đồng này không phải model kém
+— nó là chỗ prompt chưa định nghĩa.** Sửa prompt đổi `promptHash` nên để dành cho
+run 6; fixture giữ nguyên tới lúc đó để 5a và 5b còn so được với nhau.
+
+### Distractor của tôi có một cái hỏng
+
+Bốn trong năm ca khớp nhầm dính cùng một cặp: `maintenance-dishes` (rửa bát) khớp
+vào distractor **"Nấu ăn cuối tuần"**. Guard test chỉ chặn distractor **trùng
+nhãn chuẩn hoá** với đáp án của fixture; nó không chặn được distractor **gần
+nghĩa** với transcript.
+
+Nên con số khớp nhầm 1.1% ở 5b không thuần tuý là hiệu ứng quy mô — phần lớn là
+một distractor viết ẩu. Ca đáng tin là hai ca còn lại: `maintenance-sleep` →
+"Thiền buổi sáng", và `decay-piano-sunk-cost` khớp vào một distractor trong khi
+tự đặt nhãn "Học piano". Kết luận "khớp nhầm xuất hiện ở quy mô 30" vẫn đứng, chỉ
+là biên độ chưa đo được sạch.
+
+### Việc phải làm, theo thứ tự
+
+1. **`resolveLoopReference` cần biết nó đang ở quy mô nào.** Bước tra nhãn nên
+   đòi khớp chặt hơn khi danh sách dài, hoặc bỏ hẳn phần tra nhãn cho ca id bịa
+   và chấp nhận tạo loop mới — vì loop trùng gộp tay được, còn entry gắn nhầm thì
+   không ai phát hiện ra.
+2. **Sửa prompt cho `hasFeedbackSignal`**, rồi chạy run 6 với `promptHash` mới.
+3. **Viết lại distractor "Nấu ăn cuối tuần"** và thêm guard cho distractor gần
+   nghĩa — có lẽ bằng cách khai báo tay danh sách cấm cho từng fixture.
+4. `gpt-oss-20b` bị cắt token 9 lần ở 4096. Trần đã rộng gấp 4 lần lúc đầu mà vẫn
+   không đủ, nên đây là model tiêu token vô hạn chứ không phải trần hẹp.
+
 ## Hạn chế của chính phép đo
 
 Mục này bắt buộc phải có. Một nhật ký tiến triển không nói rõ nó *không* đo được
@@ -495,27 +726,34 @@ gì sẽ bị đọc quá tay, và những con số 100% ở trên rất dễ b�
 
 - **20 fixture là quá ít.** Một fixture sai kéo tụt 5%. Khoảng cách giữa 94% và
   100% ở run 1 là **đúng một entry** — không đủ để nói model nào hơn model nào.
-- **Nhãn do một người gắn, chưa ai đối chứng.** Fixture nào bị nhiều model cùng
-  sai thì nghi ngờ đầu tiên phải là *nhãn của mình sai hoặc prompt mơ hồ*, chứ
-  không phải nhiều model cùng kém. Nhưng xem cảnh báo ngay dưới đây trước khi tin
-  bảng xếp hạng đó.
+- **Nhãn do một người gắn, chưa ai đối chứng.** Fixture nào bị **quá nửa** số
+  model trả lời được cùng sai thì nghi ngờ đầu tiên phải là *nhãn của mình sai
+  hoặc prompt mơ hồ*, chứ không phải nhiều model cùng kém. Ngưỡng "quá nửa" là
+  phần run 5 phải thêm vào sau khi luật thiếu ngưỡng đã dẫn tới một lần sửa đáp án
+  về phía thiểu số — xem mục run 5.
+- **Distractor chỉ được chặn ở mức trùng chữ, không phải trùng nghĩa.** Guard test
+  so nhãn chuẩn hoá; nó không biết "Nấu ăn cuối tuần" đứng quá gần một transcript
+  rửa bát. Bốn trong năm ca khớp nhầm của run 5b đến từ đúng cặp đó, nên biên độ
+  của hiệu ứng quy mô vẫn chưa đo được sạch.
 - ~~**Mỗi fixture chỉ gọi một lần**~~ — **đã sửa ở run 3**: 3 lượt mỗi fixture,
   cột "Ổn định" đo trực tiếp. Hoá ra đây *không* phải nguồn nhiễu chính; bug của
   ta và nhà cung cấp bận mới là. Vẫn giữ 3 lượt vì đó chính là thứ chứng minh
   được điều đó.
-- ~~**`activeLoops` luôn rỗng**~~ — **run 4 đã đo**. Nhưng chỉ với **2 loop mỗi
-  lần gọi**, trong khi người dùng thật sau vài tháng sẽ có hàng chục. Run 4 cho
-  thấy model bịa id bằng cách bóp méo một danh sách có thật, nên tỉ lệ 0.6% là
-  con số **của quy mô 2 loop** và không ngoại suy lên được.
-- **Bảng không đo cái app thật sự làm sau khi model trả lời.** Điểm số chấm
-  response thô; app còn chạy `resolveLoop`, `Loop.normalizeLabel`, và ép bất biến
-  MAINTENANCE. Một model lệch ở chỗ mà lớp sau đỡ được sẽ bị bảng này phạt nặng
-  hơn thực tế.
+- ~~**`activeLoops` luôn rỗng**~~ — **run 4 đo ở quy mô 2, run 5b ở quy mô 30**.
+  Hai điểm đủ nói hướng (bịa id tăng dưới tuyến tính, khớp nhầm từ 0 lên dương)
+  nhưng không đủ nói hình dạng đường cong. Mốc 12 vẫn chưa ai đo.
+- ~~**Bảng không đo cái app thật sự làm sau khi model trả lời**~~ — **run 5 đã
+  đo**, và câu trả lời đảo chiều theo quy mô: lớp phòng vệ cứu được ở quy mô 2 và
+  tự tạo thêm khớp nhầm ở quy mô 30. Vẫn còn một phần chưa đo: bất biến
+  MAINTENANCE và `findOrCreateByLabel` quét cả loop đã archive, thứ mà fixture
+  không có.
 - **Chi phí đọc từ `usage.cost` của OpenRouter**, chỉ đúng cho OpenRouter. Anthropic
   và server local không báo giá.
-- **Bảng không phạt việc phải thử lại.** Một model rẻ nhưng hay hỏng JSON sẽ tốn
-  nhiều hơn con số ở cột "/entry", vì mỗi lần hỏng là một lần `ClassifyWorker` chạy
-  lại.
+- ~~**Bảng không phạt việc phải thử lại**~~ — **run 5 thêm cột `$/đáp án`**, chia
+  cho số lệnh gọi parse được thay vì tổng số lệnh gọi.
+- **Độ chính xác là con số của model *ở một độ dài ngữ cảnh*, không phải của riêng
+  model.** Run 5b đo được `gpt-5-nano` mất 8 điểm loopType chỉ vì danh sách loop
+  dài ra, trong khi `gemini` và `gpt-5-mini` không suy suyển.
 
 ## Phân tích `calls.jsonl`
 
