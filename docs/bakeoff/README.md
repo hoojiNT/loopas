@@ -1092,6 +1092,167 @@ ba. Trần $0.50 giữ nguyên cho *từng* lượt.
 môi trường là input — lượt thứ hai sẽ báo `BUILD SUCCESSFUL` trong một giây mà không
 gọi gì cả.
 
+## Run 7 — kết quả: sửa prompt là một cuộc đổi chác, và có một tín hiệu miễn phí thật (2026-08-08, `3c60b39`)
+
+[7a — quy mô 0](runs/2026-08-08-r1786208829.md) ·
+[7b — quy mô 12](runs/2026-08-08-r1786212866.md) ·
+[7c — quy mô 30](runs/2026-08-08-r1786217277.md)
+
+`promptHash` **4dcdb7fa** (cũ `91b03453`), `fixturesHash` `7a60b993` và
+`distractorsHash` `aa1e2ff1` **không đổi** — nên 6a → 7a là phép so đúng một biến,
+lần này do thu xếp chứ không do may. 1404 lệnh gọi, **$0.778**.
+
+### Phát hiện chính: nhãn tố giác được id sai, và tố giác gần như sạch
+
+| Quy mô | Khớp nhầm (id có thật) | Tín hiệu bắt được | Báo động nhầm |
+|---|---|---|---|
+| 0 | 1 | 0 | 0 / 63 |
+| 12 | 2 | **2** | 0 / 57 |
+| 30 | 4 | **4** | 4 / 59 |
+| **Cộng** | **7** | **6** | **4 / 179** |
+
+Model trả một id có thật nhưng sai loop là **ca duy nhất mọi lớp phòng vệ hiện có
+đều mù**, theo đúng cấu tạo: một id thật không phân biệt được với một id đúng. Giả
+thuyết của run 6 — model tự mâu thuẫn, id trỏ vào loop A mà nhãn nó viết ra là B —
+giờ có số: **6/7 ca bị bắt, đổi lấy 4 báo động nhầm trên 179 ca vốn đã đúng (2.2%)**.
+
+Nhưng đọc kèm ba chỗ nó *không* nói:
+
+- **Ca duy nhất lọt lưới nằm ở quy mô 0**, tức model chọn sai id *và* chép đúng nhãn
+  của cái id sai đó. Tín hiệu này không có cách nào thấy được ca ấy.
+- **Giá không đều theo quy mô.** Ở quy mô 30 là 4/59 = **6.8%**, không phải 2.2% —
+  con số cộng gộp đang được ba lượt quy mô nhỏ kéo xuống. Dự đoán AD đặt ngưỡng 5%
+  và **trượt ở đúng quy mô đáng lo nhất**.
+- **Chưa ai biết phải LÀM gì khi tín hiệu kêu.** Bỏ id rồi tra nhãn thì rơi vào đúng
+  cơ chế run 5 đã chứng minh là tự sinh khớp nhầm; bỏ hẳn thì 4 ca báo động nhầm
+  biến thành 4 loop trùng. Đây mới là đo *tín hiệu*, chưa đo *hành động*.
+
+### Prompt: gỡ được một fixture, mất một fixture khác
+
+| Fixture | 6a | 7a | 7b | 7c |
+|---|---|---|---|---|
+| `growth-call-mom` | 8 ca sai | 3/17 | **rời top-5** | 3/15 |
+| `cluster-label-case-variant` | rời top-5 | **11/16** | **11/17** | **13/17** |
+
+Hai fixture này là hai đầu của cùng một sợi dây, và run 7 kéo đầu này thì đầu kia
+tuột ra. `cluster-label-case-variant` đứng **đầu bảng ở cả ba quy mô** — nhất quán
+tới mức không thể đổ cho nhiễu.
+
+Cơ chế thì rõ: vế (a) nói "thông tin quay về không bắt buộc là kết quả của chính
+hành động người dùng", và model đọc "thử áp dụng vào code hôm sau" như một thứ có
+thông tin quay về. Bản run 6 chặn được ca đó bằng câu "transcript phải nói việc đó
+ra sao", nhưng chính câu ấy giết `growth-call-mom`.
+
+Nói thẳng: **tôi đã dời chỗ mờ lần thứ hai, theo hướng ngược lại.** Đây là lần thứ
+ba cùng một chỗ trong framework được viết lại, và cả ba lần đều đổi một fixture lấy
+một fixture. Điều đó gợi rằng vấn đề không nằm ở câu chữ nữa: hai fixture này đang
+đòi hai luật khác nhau, và luật thật có lẽ phải phân biệt **thông tin về THẾ GIỚI**
+(mẹ kể chuyện sức khoẻ) với **thông tin về HÀNH ĐỘNG của người dùng** (áp dụng có ăn
+thua không) — chứ không phải phân biệt "có quay về" với "là bằng chứng".
+
+### Hai kiểu hỏng vẫn không tăng theo độ dài danh sách
+
+| Quy mô | Bịa id | Nhãn đụng | **Khớp nhầm** |
+|---|---|---|---|
+| 0 | 0 | 1 | 1 |
+| 12 | 8 | 0 | 2 |
+| 30 | 2 | 0 | 4 |
+
+**Bịa id: 0 → 8 → 2.** Run 6 đo 4 → 8 → 4 trên cùng ba quy mô. Hai lượt chạy độc
+lập, cùng một kết luận: không có xu hướng. Mốc 12 cao bất thường ở cả hai run là chi
+tiết duy nhất đáng để ý, và chưa có lời giải.
+
+**Khớp nhầm: 1 → 2 → 4.** Run 6 đo 0 → 1 → 5. Đường cong tăng được lặp lại độc lập —
+đây là kết luận vững nhất của cả hai run, và cũng là kiểu hỏng nặng nhất.
+
+**Nhãn đụng: 1 → 0 → 0.** Ngược hẳn dự đoán AC. Ca duy nhất của run 7 nằm ở danh
+sách **2 loop**, và ca duy nhất của run 6 nằm ở danh sách 12 — nên `LABEL_COLLISION`
+cũng không đi theo độ dài danh sách. Cột này giữ được (1 ca thật, không phải cá biệt
+của một model) nhưng nó **không** phải hiệu ứng quy mô như tôi nghĩ khi tách nó ra.
+
+### `TRUST_LABEL` thắng đậm hơn run 6
+
+| Quy mô | `INVENTED →` dưới TL | dưới NL |
+|---|---|---|
+| 0 | *(không có ca nào)* | — |
+| 12 | **CORRECT ×8** | MISSED ×8 |
+| 30 | **CORRECT ×2** | MISSED ×2 |
+
+**+10 khớp đúng, 0 khớp nhầm.** Run 6 là +10 đổi +1. Và **không có một ô
+`INVENTED → WRONG_MATCH` nào trong cả 1404 lệnh gọi** — phát hiện lớn nhất của run 5
+giờ đã hai run liên tiếp không tái hiện được. Giữ `TRUST_LABEL`, và lần này không
+còn sát nút gì cả.
+
+### Chấm bảy dự đoán: hai đúng, ba sai, hai đúng một nửa
+
+- **Z** (call-mom rời top-5) — **đúng một nửa**. Số ca sai giảm mạnh (8 → 3) nhưng
+  nó chỉ rời top-5 ở một trong ba quy mô. Lỗi ở *dự đoán*: "top-5" là một **thứ
+  hạng**, mà đuôi bảng giờ mỏng (3/15, 3/17...) nên hạng gần như không nhúc nhích dù
+  mức đã đổi hẳn. Lượt sau phải dự đoán con số, không dự đoán thứ hạng.
+- **AA** (label-case-variant không quay lại) — **sai, dứt khoát**: đứng đầu cả ba
+  quy mô. Vì Z và AA phải cùng đúng mới nói được là luật tách đúng chỗ, kết luận là
+  **luật chưa tách đúng chỗ**.
+- **AB** (3 tiêu chí tăng với hai model mạnh, không tụt quá 2 với tầm trung) —
+  **sai vế đầu, đúng vế sau**. `gemini` 91 → 91 đứng im, `gpt-5-mini` 90 → **86**
+  tụt. Tầm trung: `nano` 89 → 89, `deepseek` 88 → **92**, `llama` 89 → 88. Tức bản
+  sửa này giúp nhóm tầm trung và làm hại model mạnh nhất — **ngược hẳn** bản sửa của
+  run 6, vốn giúp hai model mạnh và làm hại tầm trung.
+- **AC** (nhãn đụng ≠ 0 ở quy mô 30, ~0 ở quy mô 0) — **sai, và sai ngược**: 1 ở quy
+  mô 0, 0 ở cả 12 lẫn 30.
+- **AD** (bắt được quá nửa, báo động nhầm dưới 5% ở quy mô 30) — **đúng một nửa**:
+  bắt 4/4, nhưng báo động nhầm 6.8% ở đúng quy mô đó.
+- **AE** (cột Khớp đúng thô tụt vì `LABEL_COLLISION` tách ra) — **đúng**. `deepseek`
+  ở 7a: 97% thô, gồm 1 khớp nhầm + 1 nhãn đụng; trước run 7 ca thứ hai đã nằm im
+  trong cột đúng.
+- **AF** (cảnh báo trùng chính sách hiện ở cả ba lượt) — **đúng**, và nó nói thêm
+  một điều không dự đoán: ở quy mô 0 **cả ba** chính sách trùng nhau, vì lượt đó
+  không có ca bịa id nào. Tức cảnh báo có hai nguyên nhân khác hẳn nhau — ngưỡng đặt
+  sai chỗ, và *không có ca nào để chính sách khác nhau* — mà nó đang gộp làm một.
+
+### Cờ `-dirty` đã vô nghĩa từ lâu, và giờ thì không
+
+Cả ba báo cáo run 7 ghi `3c60b39-dirty` dù chúng chạy trong một worktree vừa
+checkout sạch. Poll `git status --porcelain` suốt một lượt build cho câu trả lời:
+trạng thái bẩn duy nhất từng xuất hiện là `?? android/.kotlin/` — thư mục Kotlin
+dựng lúc build rồi xoá lúc xong, tức nó tồn tại **đúng** trong khoảng
+`RunIdentity.gitSha()` chạy.
+
+Cờ đó vốn có nghĩa "kết quả này không lặp lại được", nên một cờ bật vì lý do không
+liên quan gì tới cây nguồn là tệ hơn không có cờ. Đã thêm `.kotlin/` vào
+`.gitignore`. **Ba báo cáo run 7 giữ nguyên chữ `-dirty` sai đó** — sửa file máy
+sinh sau khi chạy là một thói quen tệ hơn nhiều so với một dòng đính chính ở đây.
+
+Cũng ghi luôn chỗ mong manh còn lại: `gitSha()` gộp stderr vào stdout rồi hỏi
+`isNotBlank()`, nên **bất kỳ cảnh báo nào của git cũng sẽ biến một cây sạch thành
+`-dirty`**. Chưa sửa, vì chưa gặp; ghi ra để lần sau không phải điều tra lại từ đầu.
+
+### Hai model đáng loại tiếp
+
+- **`mistral-nemo`**: 29 / 15 / 41 lỗi NCC bận qua ba lượt, cột ổn định `12/15`,
+  `17/21`, `11/12`. Ba lượt liên tiếp không đọc được. Nó **không** phải model kém —
+  đây là lỗi lớp NCC — nhưng một model mà mỗi lượt chạy đều không cho ra con số thì
+  đang chiếm một dòng trong bảng để đổi lấy không gì cả.
+- **`llama-4-scout`**: 9 / 7 / 9 lỗi lớp MODEL, đều là JSON vỡ hình dạng. Đúng hình
+  dạng đã dùng để loại `gpt-oss-20b`. Điểm phân loại của nó lại đang tốt lên
+  (3 tiêu chí 88 → 92 → 93), nên đây là một đánh đổi thật chứ không hiển nhiên.
+
+### Việc phải làm, theo thứ tự
+
+1. **Phân biệt thông tin về THẾ GIỚI với thông tin về HÀNH ĐỘNG của người dùng.** Ba
+   lần viết lại `hasFeedbackSignal` đều đổi một fixture lấy một fixture, nên lần thứ
+   tư phải đổi *trục* chứ không đổi câu chữ. Và trước khi sửa: viết ra **cả hai**
+   fixture đang đòi gì, cạnh nhau, trong `loop-framework.md`.
+2. **Đo cái mà tín hiệu nhãn lệch sẽ LÀM**, không chỉ đo tín hiệu. Thêm một
+   `InventedIdPolicy`-tương-đương cho ca "id thật nhưng nhãn lệch" rồi chấm nó như
+   run 6 đã chấm ba chính sách kia: cùng bộ response, không tốn thêm lệnh gọi. Đây
+   là việc rẻ nhất trong danh sách và trả lời câu duy nhất còn thiếu.
+3. **Tách hai nguyên nhân của cảnh báo trùng chính sách** — "ngưỡng nằm ngoài quy
+   mô" khác hẳn "không có ca nào để mà khác nhau", và gộp chúng làm một là đúng kiểu
+   nhập nhằng mà ba cột lỗi sinh ra để chống.
+4. **Quyết `mistral-nemo` và `llama-4-scout`.** Cả hai đều đã ba lượt liên tiếp,
+   nhưng vì hai lý do khác nhau, nên đừng xử lý chung một lần.
+5. Dự đoán lượt sau phải là **con số**, không phải **thứ hạng** — xem chỗ chấm Z.
+
 ## Hạn chế của chính phép đo
 
 Mục này bắt buộc phải có. Một nhật ký tiến triển không nói rõ nó *không* đo được
