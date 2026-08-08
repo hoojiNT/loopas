@@ -571,6 +571,33 @@ class ModelBakeOffTest {
                 "vừa tự sinh thêm khớp nhầm. Ma trận ngay dưới mới là chỗ đọc được cả hai chiều.",
         )
 
+        // Run 6 công bố ba bảng chính sách như ba phép đo, rồi mới phát hiện
+        // `TRUST_LABEL_WHEN_SHORT` trùng khít `TRUST_LABEL` ở lượt quy mô 0 và trùng
+        // khít `NEW_LOOP` ở hai lượt còn lại — ngưỡng `SHORT_LIST_MAX` không nằm giữa
+        // quy mô nào đã chạy. Ba cột giống hệt nhau vẫn trông y như ba con số độc lập,
+        // nên chỗ đó phải do máy nói ra chứ không chờ ai đối chiếu từng ô.
+        val outcomeVectors = InventedIdPolicy.entries.associateWith { policy ->
+            results.flatMap { it.rows }.map { it.appClusterOutcome(policy) }
+        }
+        val collapsed = InventedIdPolicy.entries.flatMapIndexed { index, policy ->
+            InventedIdPolicy.entries.drop(index + 1)
+                .filter { outcomeVectors[policy] == outcomeVectors[it] }
+                .map { policy to it }
+        }
+        appendLine()
+        if (collapsed.isEmpty()) {
+            appendLine("Ba chính sách cho ra kết cục khác nhau trong lượt chạy này.")
+        } else {
+            collapsed.forEach { (a, b) ->
+                appendLine(
+                    "⚠️ `$a` và `$b` cho ra **kết cục giống hệt nhau ở từng lệnh gọi** trong lượt " +
+                        "chạy này: hai cột nhưng một phép đo. Quy mô danh sách đã chọn không rơi " +
+                        "vào khoảng hai chính sách khác nhau — ngưỡng là " +
+                        "`SHORT_LIST_MAX = ${InventedIdPolicy.SHORT_LIST_MAX}`.",
+                )
+            }
+        }
+
         appendLine()
         appendLine("## Ma trận chuyển: thô → sau khi app xử lý")
         appendLine()

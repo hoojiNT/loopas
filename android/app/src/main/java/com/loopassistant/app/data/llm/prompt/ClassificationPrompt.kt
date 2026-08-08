@@ -32,10 +32,18 @@ Do not report loopType directly. Instead:
    they went badly — a poorly executed learning loop is DECAY, not MAINTENANCE.
 2. If isMaintenance is false, assess three yes/no criteria based on the transcript:
    - stateRetained: does something carry over between repetitions (knowledge, skill, a system, a relationship)?
-   - hasFeedbackSignal: is there real evidence of outcome, not just a subjective feeling?
-     Using what you learned — applying it, practising it, trying it out — is an ACTION, not
-     evidence. The transcript must say how it turned out. "I tried applying it at work" is
-     false; "I applied it and it fixed the bug" is true.
+   - hasFeedbackSignal: TWO separate checks, and BOTH must hold.
+     (a) Something came back. The transcript reports information the user received, not only
+         what the user did. Using what you learned — applying it, practising it, trying it out —
+         is an ACTION, and an action alone sends nothing back. "I tried applying it at work" is
+         false; "I applied it and it fixed the bug" is true.
+         It does NOT have to be the outcome of the user's own action. Any information that
+         arrives about what the loop is about counts: another person's report, a reaction, a
+         measurement, an observed state. "Mum told me how her health is, so next week I am
+         booking her a check-up" is true — her report is information arriving, even though it
+         measures nothing the user did.
+     (b) What came back is evidence, not a subjective feeling. "It felt productive", "I think
+         I'm improving" is false on its own.
    - adjustsBasedOnFeedback: does the user's action actually change based on that feedback?
    Judge each one only on what the transcript actually says. If the transcript states that
    something was NOT done, the corresponding criterion is false — do not assume the user did it

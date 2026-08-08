@@ -34,18 +34,36 @@ Một loop (không phải MAINTENANCE) chỉ là GROWTH khi **cả ba** điều 
 Ba giá trị này do LLM (tầng Reasoning) suy ra từ transcript, không phải
 người dùng tự đánh giá — vì tự đánh giá dễ thiên vị lạc quan.
 
-**Đem kiến thức ra dùng là một HÀNH ĐỘNG, không phải bằng chứng.** "Thử áp
-dụng vào việc hôm sau" chưa phải `hasFeedbackSignal`; transcript phải nói việc
-đó ra sao thì mới có thông tin quay về vòng lặp để mà điều chỉnh theo. "Áp dụng
-và sửa được bug" thì có.
+`hasFeedbackSignal` là **hai câu hỏi**, phải đúng cả hai:
 
-Đây là một **quyết định**, không phải một phép đo. Bake-off run 5 phát hiện chỗ
-này chưa được định nghĩa: 12 trong 19 model trả lời được đọc ngược với nhãn tay
-ở fixture `cluster-label-case-variant`. Bất đồng đó không phải model kém — câu
-chữ "bằng chứng chứ không phải cảm giác chủ quan" ở trên không nói "áp dụng"
-thuộc bên nào, nên mỗi model tự lấp chỗ trống theo một hướng. Định nghĩa phải
-nằm ở đây và ở `CLASSIFY_SYSTEM_PROMPT`, giống nhau, nếu không thì bảng kết quả
-đang chấm model theo một framework thứ hai không ai viết ra.
+- **(a) Có thông tin quay về không?** Transcript phải nói tới thứ người dùng
+  *nhận được*, không chỉ thứ người dùng *làm*. Đem kiến thức ra dùng là một
+  HÀNH ĐỘNG, và hành động một mình thì chẳng gửi gì về: "thử áp dụng vào việc
+  hôm sau" là false, "áp dụng và sửa được bug" là true.
+- **(b) Thứ quay về có phải bằng chứng không?** "Thấy hiệu quả", "chắc là mình
+  đang khá lên" là cảm giác chủ quan, tự nó là false.
+
+**Thông tin quay về KHÔNG bắt buộc phải là kết quả của chính hành động người
+dùng.** Lời mẹ kể về sức khoẻ là thông tin đến, dù nó không đo cái gì người
+dùng vừa làm — nên `growth-call-mom` là true ở cả hai vế.
+
+Đây là một **quyết định**, không phải một phép đo, và nó đã đi qua hai lần sửa:
+
+1. Bake-off run 5 phát hiện chỗ này chưa được định nghĩa: 12 trong 19 model trả
+   lời được đọc ngược với nhãn tay ở fixture `cluster-label-case-variant`. Bất
+   đồng đó không phải model kém — câu chữ "bằng chứng chứ không phải cảm giác
+   chủ quan" không nói "áp dụng" thuộc bên nào, nên mỗi model tự lấp chỗ trống
+   theo một hướng.
+2. Bản sửa của run 6 siết quá tay theo hướng ngược lại. Câu "transcript phải
+   nói việc đó ra sao" đọc như đòi một **phép đo hiệu quả của chính hành động
+   người dùng**, nên `growth-call-mom` tụt từ 3 lên 8 ca sai ở quy mô 0 và 12/21
+   ở quy mô 30 — thành fixture khó nhất bảng. Chỗ mờ chưa được xoá mà bị **dời**:
+   luật khi ấy không phân biệt *"không có thông tin nào quay về"* với *"có thông
+   tin nhưng không phải số đo"*. Tách thành (a) và (b) là để trả lại đúng chỗ mờ
+   đó cho hai câu hỏi khác nhau.
+
+Định nghĩa phải nằm ở đây và ở `CLASSIFY_SYSTEM_PROMPT`, giống nhau, nếu không
+thì bảng kết quả đang chấm model theo một framework thứ hai không ai viết ra.
 
 Nhưng lưu ý giới hạn: LLM chỉ nhìn thấy **một** transcript, trong khi
 `stateRetained` theo định nghĩa là thuộc tính "qua mỗi vòng". Vì vậy phán

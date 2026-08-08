@@ -1018,10 +1018,79 @@ thành false. Tức chỗ mờ chưa được xoá mà bị **dời**: luật hi
    đổi — hai hash đó canh *câu hỏi* và *đáp án*, không canh **thước đo**.
 3. **Tách luật `hasFeedbackSignal`** thành hai vế: có thông tin quay về hay không,
    và thông tin đó có phải phép đo hay không. Rồi chạy run 7 với `promptHash` mới.
-4. **Đo `TRUST_LABEL_WHEN_SHORT` ở quy mô 3–8**, hoặc bỏ hẳn nó khỏi enum. Giữ một
-   chính sách chưa từng khác biệt với hai chính sách kia là giữ một lựa chọn giả.
-5. `gpt-oss-20b` vẫn bị cắt ở 4096 (1 lần) và vẫn hỏng hình dạng JSON 8 lần ở quy
-   mô 30. Ba lượt chạy liên tiếp cùng một lỗi — đủ để loại.
+4. ~~**Đo `TRUST_LABEL_WHEN_SHORT` ở quy mô 3–8**~~ — **câu này sai, và sai cùng
+   kiểu với dự đoán V.** Ở quy mô 3–8 thì `sentLoopCount <= 8` với **mọi** lệnh
+   gọi, nên chính sách trùng khít `TRUST_LABEL`, y như ở quy mô 0. Nó không "chưa
+   rơi trúng khoảng khác biệt" — **không có quy mô đơn nào rơi trúng cả**: một lượt
+   chạy đệm mọi fixture về cùng một con số, nên chính sách này luôn thu về đúng một
+   trong hai chính sách kia. Ba bảng, hai phép đo, ở mọi lượt chạy đã và sẽ chạy.
+
+   **Vẫn giữ nó**, vì trên máy người dùng thật độ dài danh sách thay đổi theo thời
+   gian, nên đó là một chính sách có thật chứ không phải lựa chọn giả — cái giả là
+   *cách đo*. Hai việc đã làm thay: báo cáo giờ **tự nói ra khi hai chính sách cho
+   kết cục giống hệt nhau ở từng lệnh gọi**, và con số riêng của nó lấy bằng cách
+   **gộp nhiều lượt quy mô khác nhau** trong `calls.jsonl` (`appClusterByPolicy` +
+   `sentLoopCount` đủ để dựng lại), đúng như run 6 đã gộp tay ba lượt để so
+   `TRUST_LABEL` với `NEW_LOOP`.
+5. ~~`gpt-oss-20b`~~ — **đã loại.** Hỏng hình dạng JSON ở cả ba lượt liên tiếp (run
+   4, 5, 6), 8 lần chỉ riêng ở quy mô 30, cộng một lần bị cắt ở trần 4096. Dòng vẫn
+   nằm trong `models.txt` dưới dạng comment kèm lý do, để không ai thêm lại.
+
+## Run 7 — dự đoán, viết trước khi chạy
+
+Cả năm việc của run 6 đã làm xong trước khi chạy, nên run 7 hỏi đúng một câu chính:
+**bản sửa `hasFeedbackSignal` lần hai có trả lại chỗ mà bản sửa lần một siết quá tay
+hay không**, mà không kéo lùi chỗ bản sửa lần một đã được.
+
+Đổi so với run 6:
+
+| | |
+|---|---|
+| Prompt | `hasFeedbackSignal` tách thành **hai vế**: (a) có thông tin quay về không, (b) thông tin đó có phải bằng chứng không → `promptHash` đổi khỏi `91b03453` |
+| Fixture | **không đổi** — `fixturesHash` vẫn `7a60b993` |
+| Distractor | **không đổi** — `distractorsHash` vẫn `aa1e2ff1` |
+| Model | bỏ `gpt-oss-20b` → còn **6** model |
+| Chấm điểm | `LABEL_COLLISION` tách khỏi `CORRECT`; log thêm `matchedLoopId` / `matchedLoopLabel` / `expectedLoopId` / `idLabelAgrees`; bảng "nhãn tố giác id sai"; cảnh báo hai chính sách trùng nhau |
+
+Giữ nguyên fixture **là một lựa chọn**, không phải quên: run 6 chỉ đọc được cái giá
+của bản sửa prompt vì lượt 5a → 6a tình cờ là phép so đúng một biến. Lần này thu xếp
+để nó không còn là tình cờ — chỉ prompt đổi, nên **6a → 7a so được thẳng**, và
+`growth-call-mom` với `cluster-label-case-variant` là hai đầu của cùng một sợi dây.
+
+### Dự đoán
+
+- **Z.** `growth-call-mom` **rời khỏi top-5 fixture khó**. Nó vào top vì bản sửa lần
+  một, nên đây là phép thử trực tiếp. Nếu nó vẫn đứng đó thì vế (a) chưa gỡ được chỗ
+  mờ, và lúc đó vấn đề nằm ở *nhãn của tôi* chứ không ở câu chữ.
+- **AA.** `cluster-label-case-variant` **không quay lại** top-5. Đây là vế ngược:
+  nới cho "thông tin người khác kể" đi qua mà vẫn chặn được "thử áp dụng". Hai dự
+  đoán này phải cùng đúng mới nói được là luật tách đúng chỗ; một đúng một sai nghĩa
+  là tôi vừa dời chỗ mờ lần thứ hai.
+- **AB.** Cột **3 tiêu chí** ở quy mô 0 tăng với `gemini-2.5-flash-lite` và
+  `gpt-5-mini` (91/90 ở 6a), và **không tụt quá 2 điểm** với ba model tầm trung —
+  nhóm đã chịu thiệt ở bản sửa lần một.
+- **AC.** Cột **Nhãn đụng** khác 0 ở quy mô 30 và **bằng hoặc gần 0** ở quy mô 0.
+  Nó đo ca model đặt tên trùng một loop trong danh sách, mà danh sách càng dài thì
+  càng dễ đụng. Nếu nó bằng 0 ở cả ba quy mô thì ca của run 6b là cá biệt, và cột
+  này không đáng giữ.
+- **AD.** Tín hiệu **nhãn lệch** bắt được **quá nửa** số ca khớp nhầm ở quy mô 30,
+  và báo động nhầm **dưới 5%** số ca khớp đúng. Cả 5 ca của 6c đều có hình dạng đó,
+  nhưng 5 quan sát đếm tay là mẫu tự chọn — nếu ở đây tỉ lệ bắt được thấp thì giả
+  thuyết chết, và chết rẻ.
+- **AE.** Cột "Khớp đúng" thô **tụt** so với run 6 ở ít nhất một model mà không model
+  nào thật sự kém đi — đó chỉ là `LABEL_COLLISION` tách ra. Ghi trước để lượt sau
+  không đọc nhầm chính con số mình vừa tạo ra.
+- **AF.** Cảnh báo trùng chính sách **sẽ hiện ở cả ba lượt**: `TRUST_LABEL_WHEN_SHORT`
+  ≡ `TRUST_LABEL` ở quy mô 0, ≡ `NEW_LOOP` ở 12 và 30. Đây là dự đoán *chắc chắn
+  đúng theo cấu tạo* — nó ở đây để kiểm chính cái cảnh báo, không phải kiểm chính sách.
+
+Ước tính: 6 model × 26 fixture × 3 lượt = **468 lệnh gọi** mỗi quy mô, ba quy mô
+0 / 12 / 30 như run 6. Bỏ `gpt-oss-20b` bớt khoảng $0.013 mỗi lượt → **~$0.75** cả
+ba. Trần $0.50 giữ nguyên cho *từng* lượt.
+
+**Nhớ `--rerun`.** Ba lượt chỉ khác nhau ở biến môi trường, mà Gradle không coi biến
+môi trường là input — lượt thứ hai sẽ báo `BUILD SUCCESSFUL` trong một giây mà không
+gọi gì cả.
 
 ## Hạn chế của chính phép đo
 
