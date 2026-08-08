@@ -983,14 +983,23 @@ thành false. Tức chỗ mờ chưa được xoá mà bị **dời**: luật hi
 
 ### Việc phải làm, theo thứ tự
 
-1. **Kiểm chéo id với nhãn** — đề xuất từ dữ liệu, chưa kiểm chứng được. Prompt đã
-   dặn rõ: khớp vào loop có sẵn thì phải chép **nguyên nhãn của loop đó**. Ở cả 5
+1. ~~**Kiểm chéo id với nhãn**~~ — **harness đã đo được, chờ run 7 để có số.** Prompt
+   đã dặn rõ: khớp vào loop có sẵn thì phải chép **nguyên nhãn của loop đó**. Ở cả 5
    ca khớp nhầm thô của 6c, model trả id của một distractor nhưng tự đặt nhãn
    ("Gọi điện cho mẹ", "Khám răng định kỳ") **không trùng** nhãn của loop nó vừa
    chọn — tức nó tự mâu thuẫn, và đó là tín hiệu cục bộ, miễn phí, nhắm thẳng vào
-   kiểu hỏng đang tăng theo quy mô. Chưa kiểm được vì `calls.jsonl` **không ghi
-   `matchedLoopId`**; thêm trường đó là việc phải làm trước, và làm rồi thì giả
-   thuyết này kiểm lại được trên dữ liệu đã có mà không tốn một xu.
+   kiểu hỏng đang tăng theo quy mô, tức đúng ca `resolveLoopReference` mù theo cấu tạo.
+   `calls.jsonl` giờ ghi `matchedLoopId` + `matchedLoopLabel` + `expectedLoopId` +
+   `idLabelAgrees`, và báo cáo có bảng "Nhãn có tố giác được id sai không" — bảng 2×2
+   giữa *nhãn khớp/lệch* và *kết cục đúng/nhầm*, kèm dòng tổng, vì mỗi model chỉ có
+   vài ca thì đọc riêng từng dòng là đọc nhiễu.
+
+   **Một chỗ trong mục này viết sai và phải sửa lại:** giả thuyết **không** kiểm lại
+   được trên dữ liệu đã có. Dòng của run 1–6 không có `matchedLoopId`, và
+   `sentLoops` cũng không dựng lại được từ file — nó phụ thuộc `fixtures.json` +
+   `distractor-loops.json` tại đúng hash của lượt chạy đó. Con số đầu tiên phải chờ
+   run 7. Đó chính là lý do ghi luôn `matchedLoopLabel` và `expectedLoopId` thay vì
+   chỉ mỗi id: để lần sau không lặp lại đúng chỗ này.
 2. **Chấm cả `loopLabel` khi id là null.** `null == null → CORRECT` đang bỏ qua
    nhãn, nên bảng thô gọi ca `cluster-maintenance-with-list` là đúng trong khi
    người dùng nhận một entry gắn nhầm.
@@ -1061,4 +1070,19 @@ jq -r 'select(.loopTypeCorrect == false) | .fixtureId' docs/bakeoff/calls.jsonl 
 # chi phí theo model theo từng lượt chạy
 jq -r '[.runId, .model, .costUsd] | @tsv' docs/bakeoff/calls.jsonl \
   | awk -F'\t' '{c[$1" "$2]+=$3} END {for (k in c) printf "%s %.5f\n", k, c[k]}' | sort
+
+# ca khớp nhầm: model chọn id nào, gọi nó là gì, đáng lẽ phải là gì
+# (chỉ có từ run 7 — dòng cũ không có `matchedLoopId`)
+jq -r 'select(.cluster == "WRONG_MATCH" and .matchedLoopId != null)
+       | [.model, .fixtureId, .matchedLoopId, .matchedLoopLabel, .loopLabel, .expectedLoopId] | @tsv' \
+  docs/bakeoff/calls.jsonl
+
+# tín hiệu "nhãn lệch" bắt được bao nhiêu ca khớp nhầm, và báo động nhầm bao nhiêu
+jq -r 'select(.idLabelAgrees != null) | [.idLabelAgrees, .cluster] | @tsv' docs/bakeoff/calls.jsonl \
+  | sort | uniq -c
 ```
+
+`idLabelAgrees` là `null` ở **bốn** ca khác nhau — lệnh gọi hỏng, model không đưa id,
+id bịa, và nhãn rỗng — nên `select(.idLabelAgrees != null)` không đọc được là "các
+lệnh gọi thành công". Nhãn rỗng cố tình để `null` chứ không phải `false`: nó không
+khẳng định gì để mà mâu thuẫn, gộp vào là thổi phồng đúng con số đang cần đọc chính xác.
