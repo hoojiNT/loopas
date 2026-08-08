@@ -13,12 +13,14 @@ import com.loopassistant.app.data.llm.prompt.buildClassifyRequest
 import com.loopassistant.app.domain.loop.ClassificationOutcome
 import com.loopassistant.app.domain.loop.GrowthLoopCriteria
 import com.loopassistant.app.domain.loop.InterventionLevel
+import com.loopassistant.app.domain.loop.InventedIdPolicy
 import com.loopassistant.app.domain.loop.Loop
 import com.loopassistant.app.domain.loop.LoopReference
 import com.loopassistant.app.domain.loop.LoopStatus
 import com.loopassistant.app.domain.loop.LoopType
 import com.loopassistant.app.domain.loop.findByNormalizedLabel
 import com.loopassistant.app.domain.loop.resolveLoopReference
+import com.loopassistant.app.domain.loop.underPolicy
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -218,14 +220,43 @@ class ModelBakeOffTest {
      * Cũng chạy được không cần key. Một distractor sai không làm bake-off hỏng —
      * nó làm bake-off *im lặng đo sai*, vì đáp án của fixture bỗng có hai loop
      * cùng đúng và model chọn cái nào cũng bị chấm là khớp nhầm.
+     *
+     * Test này chỉ tốt bằng danh sách khai tay ở [BakeOffFixture.bannedDistractorLabels]:
+     * nó bắt được trùng chữ, không bắt được trùng nghĩa. Lưới đỡ thứ hai là mục
+     * "Fixture khiến nhiều model sai nhất" trong báo cáo — run 5 là bằng chứng
+     * lưới đó cần thiết, vì đúng lỗi này lọt qua guard rồi mới bị bảng bắt.
      */
     @Test
     fun `distractor khong duoc dam len dap an cua fixture nao`() {
         val distractors = loadDistractors()
         val fixtures = loadFixtures()
 
-        assertTrue("Cần đủ distractor để đệm tới quy mô 30", distractors.size >= 28)
         assertEquals("Id distractor bị trùng", distractors.size, distractors.map { it.id }.toSet().size)
+
+        // Kiểm theo TỪNG fixture sau khi lọc, không kiểm tổng pool: fixture cấm
+        // nhiều nhất mới là fixture quyết định pool phải to bao nhiêu.
+        fixtures.forEach { fixture ->
+            val available = fixture.loopsAtScale(MAX_TESTED_SCALE, distractors)
+            assertEquals(
+                "Sau khi lọc ${fixture.bannedDistractorLabels.size} distractor bị cấm, " +
+                    "'${fixture.id}' không đệm nổi tới $MAX_TESTED_SCALE — cần viết thêm distractor",
+                MAX_TESTED_SCALE,
+                available.size,
+            )
+        }
+
+        // Cấm một nhãn không có trong pool là một lời khai chết: nó trông như đang
+        // bảo vệ fixture trong khi chẳng chặn gì, và sẽ im lặng như vậy mãi.
+        val poolLabels = distractors.map { Loop.normalizeLabel(it.label) }.toSet()
+        fixtures.forEach { fixture ->
+            fixture.bannedDistractorLabels.forEach { banned ->
+                assertTrue(
+                    "'${fixture.id}' cấm '$banned' nhưng pool không có nhãn đó — " +
+                        "lời cấm thừa, hoặc distractor đã bị đổi tên",
+                    Loop.normalizeLabel(banned) in poolLabels,
+                )
+            }
+        }
 
         val fixtureLabels = fixtures.flatMap { it.activeLoops }
             .associateBy({ Loop.normalizeLabel(it.label) }, { it.id })
@@ -395,32 +426,76 @@ class ModelBakeOffTest {
         appendLine()
         appendLine("## Gom cụm loop — SAU khi app xử lý")
         appendLine()
-        // Bảng trên chấm thứ model NÓI; bảng này chấm thứ người dùng thật sự NHẬN.
-        // Chúng khác nhau vì giữa hai bên có `resolveLoopReference` và bước tra
-        // nhãn chuẩn hoá. Trước run 5 chưa có bảng này, nên mọi con số gom cụm đã
-        // công bố đều đang phạt model nặng hơn thực tế.
-        appendLine("| Model | Khớp đúng | Bỏ sót | **Khớp nhầm** |")
-        appendLine("|---|---|---|---|")
-        results.filter { it.rows.isNotEmpty() }.forEach { result ->
-            val cluster = result.rows.mapNotNull { it.appClusterOutcome }
-            val counts = cluster.groupingBy { it }.eachCount()
-            appendLine(
-                "| %s | %s | %d | %d |".format(
-                    result.model,
-                    pct(counts[AppClusterOutcome.CORRECT] ?: 0, cluster.size),
-                    counts[AppClusterOutcome.MISSED] ?: 0,
-                    counts[AppClusterOutcome.WRONG_MATCH] ?: 0,
-                ),
-            )
+        // Bảng trên chấm thứ model NÓI; các bảng dưới chấm thứ người dùng thật sự
+        // NHẬN. Chúng khác nhau vì giữa hai bên có `resolveLoopReference` và bước
+        // tra nhãn chuẩn hoá. Trước run 5 chưa có bảng này, nên mọi con số gom cụm
+        // đã công bố đều đang phạt model nặng hơn thực tế.
+        appendLine(
+            "Một bảng cho mỗi [InventedIdPolicy] — cùng bộ response thô, chỉ khác hàm thuần " +
+                "chấm sau đó, nên phép so sánh này nằm gọn trong một lượt chạy và **không** bị " +
+                "`promptHash`/`fixturesHash` đổi làm mất hiệu lực.",
+        )
+        InventedIdPolicy.entries.forEach { policy ->
+            appendLine()
+            val marker = if (policy == InventedIdPolicy.SHIPPED) " *(đang ship)*" else ""
+            appendLine("### `$policy`$marker")
+            appendLine()
+            appendLine("| Model | Khớp đúng | Bỏ sót | **Khớp nhầm** |")
+            appendLine("|---|---|---|---|")
+            results.filter { it.rows.isNotEmpty() }.forEach { result ->
+                val cluster = result.rows.mapNotNull { it.appClusterOutcome(policy) }
+                val counts = cluster.groupingBy { it }.eachCount()
+                appendLine(
+                    "| %s | %s | %d | %d |".format(
+                        result.model,
+                        pct(counts[AppClusterOutcome.CORRECT] ?: 0, cluster.size),
+                        counts[AppClusterOutcome.MISSED] ?: 0,
+                        counts[AppClusterOutcome.WRONG_MATCH] ?: 0,
+                    ),
+                )
+            }
         }
         appendLine()
         appendLine(
-            "Không có cột **Bịa id** ở đây, và đó là cả nội dung của bảng: " +
-                "`resolveLoopReference` biến mọi id bịa thành một lần tra nhãn, nên nó không bao " +
-                "giờ tới được dữ liệu. Chênh lệch giữa hai bảng chính là phần lỗi mà lớp phòng vệ " +
-                "cứu được. **Khớp nhầm** là ca duy nhất nó *không thể* đỡ — một id có thật nhưng " +
-                "sai loop thì không phân biệt được với một id đúng.",
+            "Không có cột **Bịa id** ở đây, và đó là cả cấu tạo của bảng: mọi id bịa đã bị " +
+                "chính sách xử lý xong trước khi tới được dữ liệu. Nhưng **đừng đọc chênh lệch " +
+                "giữa hai bảng như phần lỗi mà lớp phòng vệ cứu được** — run 5b chứng minh câu " +
+                "đó sai ở quy mô 30: bước tra nhãn tự nó cũng là một cơ chế khớp, nên nó vừa cứu " +
+                "vừa tự sinh thêm khớp nhầm. Ma trận ngay dưới mới là chỗ đọc được cả hai chiều.",
         )
+
+        appendLine()
+        appendLine("## Ma trận chuyển: thô → sau khi app xử lý")
+        appendLine()
+        // Run 5 phải đếm tay từ `calls.jsonl` mới thấy được ca `INVENTED → WRONG_MATCH`,
+        // và đó là phát hiện lớn nhất của cả lượt chạy. Một phát hiện phải đếm tay
+        // mới thấy thì lượt sau sẽ không ai thấy — nên nó thành bảng do máy sinh.
+        appendLine(
+            "Ô đáng nhìn nhất **không** phải đường chéo mà là `INVENTED → WRONG_MATCH`: " +
+                "chính sách nhận vào một id vô nghĩa và trả ra một tham chiếu sai *có thật*, " +
+                "tức nó vừa biến một lỗi nhìn thấy được thành một lỗi không ai phát hiện ra.",
+        )
+        InventedIdPolicy.entries.forEach { policy ->
+            val transitions = results.flatMap { it.rows }
+                .mapNotNull { row ->
+                    val raw = row.clusterOutcome ?: return@mapNotNull null
+                    val after = row.appClusterOutcome(policy) ?: return@mapNotNull null
+                    raw to after
+                }
+                .groupingBy { it }.eachCount()
+                .entries.sortedByDescending { it.value }
+            appendLine()
+            appendLine("### `$policy`")
+            appendLine()
+            appendLine("| Thô | → Sau app | Số lần |")
+            appendLine("|---|---|---|")
+            transitions.forEach { (transition, count) ->
+                val (raw, after) = transition
+                val emphasise = raw != ClusterOutcome.WRONG_MATCH && after == AppClusterOutcome.WRONG_MATCH
+                val row = if (emphasise) "| **%s** | **%s** | **%d** |" else "| %s | %s | %d |"
+                appendLine(row.format(raw, after, count))
+            }
+        }
 
         appendLine()
         appendLine("## Fixture khiến nhiều model sai nhất")
@@ -536,7 +611,14 @@ class ModelBakeOffTest {
                         interventionCorrect = row.outcome.getOrNull()?.let { row.interventionMatches },
                         loopLabel = row.outcome.getOrNull()?.loopLabel,
                         cluster = row.clusterOutcome?.name,
-                        appCluster = row.appClusterOutcome?.name,
+                        // `appCluster` giữ nghĩa cũ — kết cục theo chính sách ĐANG
+                        // SHIP — để các công thức `jq` đã ghi trong README còn chạy
+                        // được trên cả dòng cũ lẫn dòng mới.
+                        appCluster = row.appClusterOutcome(InventedIdPolicy.SHIPPED)?.name,
+                        appClusterByPolicy = InventedIdPolicy.entries
+                            .mapNotNull { policy -> row.appClusterOutcome(policy)?.let { policy.name to it.name } }
+                            .toMap()
+                            .takeIf { it.isNotEmpty() },
                         error = row.outcome.exceptionOrNull()?.message?.take(300),
                         errorClass = row.errorClass?.name,
                     ),
@@ -645,6 +727,13 @@ class ModelBakeOffTest {
          * mới bật phần đệm.
          */
         const val NO_PADDING = 0
+
+        /**
+         * Quy mô lớn nhất từng đem ra chạy. Guard đòi pool đệm nổi tới đây cho MỌI
+         * fixture; đẩy `BAKEOFF_LOOP_SCALE` cao hơn số này thì phải viết thêm
+         * distractor trước, và test sẽ nói ra điều đó thay vì lặng lẽ đệm thiếu.
+         */
+        const val MAX_TESTED_SCALE = 30
     }
 }
 
@@ -671,7 +760,14 @@ private fun BakeOffFixture.loopsAtScale(scale: Int, pool: List<FixtureLoop>): Li
 
     val seeded = Random(id.hashCode())
     val realIds = real.map { it.id }.toSet()
-    val filler = pool.filterNot { it.id in realIds }.shuffled(seeded).take(scale - real.size)
+    // Lọc [BakeOffFixture.bannedDistractorLabels] ở ĐÂY chứ không chỉ khẳng định
+    // trong guard test: một distractor gần nghĩa phải thật sự không đi vào lệnh
+    // gọi thì con số khớp nhầm mới sạch.
+    val banned = bannedDistractorLabels.map { Loop.normalizeLabel(it) }.toSet()
+    val filler = pool
+        .filterNot { it.id in realIds || Loop.normalizeLabel(it.label) in banned }
+        .shuffled(seeded)
+        .take(scale - real.size)
     return (real + filler).shuffled(seeded).map { it.toLoop() }
 }
 
@@ -785,8 +881,17 @@ private data class CallLogLine(
     val loopLabel: String?,
     /** CORRECT / MISSED / WRONG_MATCH / INVENTED, null khi lệnh gọi hỏng. */
     val cluster: String?,
-    /** Kết cục sau `resolveLoopReference` + tra nhãn — thứ người dùng thật sự nhận. */
+    /**
+     * Kết cục sau `resolveLoopReference` + tra nhãn — thứ người dùng thật sự nhận,
+     * theo chính sách **đang ship**. Nghĩa của khoá này cố định như vậy để đổi mặc
+     * định không âm thầm đổi nghĩa cả file lịch sử.
+     */
     val appCluster: String?,
+    /**
+     * Cùng câu hỏi, chấm theo cả ba [InventedIdPolicy]. Có mặt từ run 6 trở đi;
+     * dòng của run 1–5 không có khoá này.
+     */
+    val appClusterByPolicy: Map<String, String>? = null,
     val error: String?,
     /** OURS / MODEL / PROVIDER, null khi lệnh gọi thành công — xem [ErrorClass]. */
     val errorClass: String?,
@@ -806,6 +911,20 @@ data class BakeOffFixture(
      * cũng đang đo bước gom cụm mà không tốn thêm gì.
      */
     val activeLoops: List<FixtureLoop> = emptyList(),
+    /**
+     * Distractor **cấm** đệm vào riêng fixture này, so theo nhãn chuẩn hoá.
+     *
+     * Guard trùng-nhãn-chính-xác không đủ, và run 5b trả giá cho chỗ đó: transcript
+     * `maintenance-dishes` là *"tối nay **nấu cơm** ăn, rửa bát..."*, nên distractor
+     * "Nấu ăn cuối tuần" không chỉ gần nghĩa mà khớp cả mặt chữ — 4 trong 5 ca khớp
+     * nhầm của cả lượt chạy rơi vào đúng cặp đó. Khi hai loop cùng đúng thì model
+     * chọn cái nào cũng bị chấm sai, và bảng đang đo cách viết distractor chứ không
+     * đo model.
+     *
+     * Cấm theo fixture chứ không xoá khỏi pool: "Nấu ăn cuối tuần" chỉ độc với vài
+     * fixture, bỏ hẳn là phí một distractor cho 20-mấy fixture còn lại.
+     */
+    val bannedDistractorLabels: List<String> = emptyList(),
     val expected: ExpectedVerdict,
 )
 
@@ -834,11 +953,15 @@ data class FixtureLoop(val id: String, val label: String) {
 private enum class ClusterOutcome { CORRECT, MISSED, WRONG_MATCH, INVENTED }
 
 /**
- * Ba kết cục còn lại SAU khi app xử lý xong. Không có `INVENTED`: id bịa đã bị
- * `resolveLoopReference` chuyển thành tra nhãn trước khi tới được đây.
+ * Ba kết cục còn lại SAU khi app xử lý xong. Không có `INVENTED`: [InventedIdPolicy]
+ * đã giải quyết xong ca đó trước khi tới được đây.
  *
- * [WRONG_MATCH] là ca duy nhất lớp phòng vệ *không thể* đỡ, và cũng là ca nặng
- * nhất — một id có thật nhưng sai loop thì không phân biệt được với id đúng.
+ * [WRONG_MATCH] là ca nặng nhất — entry nằm trong một loop có thật nhưng sai, nên
+ * không có màn hình nào bày nó ra để mà sửa, khác hẳn [MISSED] chỉ đẻ ra một loop
+ * trùng mà người dùng gộp tay được.
+ *
+ * Đừng đọc nó như "ca lớp phòng vệ không đỡ được": run 5b đo được lớp phòng vệ
+ * **tự sinh ra** ca này ở quy mô 30, chứ không chỉ để lọt.
  */
 private enum class AppClusterOutcome { CORRECT, MISSED, WRONG_MATCH }
 
@@ -968,34 +1091,38 @@ private data class CallRow(
 
     /**
      * Cùng câu hỏi, nhưng hỏi về ENTRY CUỐI CÙNG NẰM Ở ĐÂU sau khi app đã chạy
-     * xong `resolveLoopReference` và bước tra nhãn chuẩn hoá.
+     * xong `resolveLoopReference`, [policy] và bước tra nhãn chuẩn hoá.
      *
-     * [ClusterOutcome] chấm thứ model nói; cột này chấm thứ người dùng thật sự
-     * nhận được. Hai con số khác nhau chính là giá trị đo được của lớp phòng vệ —
-     * và [ClusterOutcome.INVENTED] biến mất ở đây theo đúng cấu tạo, vì id bịa rơi
-     * về tra nhãn chứ không bao giờ thành một tham chiếu hỏng.
+     * [ClusterOutcome] chấm thứ model nói; hàm này chấm thứ người dùng thật sự
+     * nhận được. [ClusterOutcome.INVENTED] biến mất ở đây theo đúng cấu tạo, vì
+     * chính sách đã giải quyết xong ca đó trước khi tới nơi.
+     *
+     * Nhận [policy] làm tham số chứ không đọc mặc định của app: cả ba chính sách
+     * đều là hàm thuần trên cùng một response đã ghi, nên chấm hết cả ba trong một
+     * lượt chạy **không tốn thêm lệnh gọi nào**. Đó là lý do chọn được chính sách
+     * mà không cần một lượt chạy cho mỗi phương án.
      *
      * Trong bake-off, `sentLoops` của fixture chính là toàn bộ dữ liệu tồn tại,
      * nên tra nhãn trong đó cho ra đúng câu trả lời mà `findOrCreateByLabel` sẽ
      * cho trên một DB chỉ chứa từng ấy loop.
      */
-    val appClusterOutcome: AppClusterOutcome?
-        get() {
-            val answered = outcome.getOrNull() ?: return null
-            val attached = when (
-                val reference = resolveLoopReference(answered.matchedLoopId, answered.loopLabel, sentLoops)
-            ) {
-                is LoopReference.Matched -> reference.loop.id
-                // null = app sẽ tạo loop mới, đúng nghĩa "không khớp vào loop nào".
-                is LoopReference.ByLabel -> sentLoops.findByNormalizedLabel(reference.label)?.id
-                LoopReference.None -> null
-            }
-            return when {
-                attached == fixture.expected.matchedLoopId -> AppClusterOutcome.CORRECT
-                attached == null -> AppClusterOutcome.MISSED
-                else -> AppClusterOutcome.WRONG_MATCH
-            }
+    fun appClusterOutcome(policy: InventedIdPolicy): AppClusterOutcome? {
+        val answered = outcome.getOrNull() ?: return null
+        val reference = resolveLoopReference(answered.matchedLoopId, answered.loopLabel, sentLoops)
+            .underPolicy(policy, sentLoops.size)
+        val attached = when (reference) {
+            is LoopReference.Matched -> reference.loop.id
+            // null = app sẽ tạo loop mới, đúng nghĩa "không khớp vào loop nào".
+            is LoopReference.ByLabel -> sentLoops.findByNormalizedLabel(reference.label)?.id
+            is LoopReference.AfterInventedId -> error("underPolicy phải giải quyết xong ca bịa id")
+            LoopReference.None -> null
         }
+        return when {
+            attached == fixture.expected.matchedLoopId -> AppClusterOutcome.CORRECT
+            attached == null -> AppClusterOutcome.MISSED
+            else -> AppClusterOutcome.WRONG_MATCH
+        }
+    }
 
     private val actual get() = outcome.getOrNull()?.classification
 

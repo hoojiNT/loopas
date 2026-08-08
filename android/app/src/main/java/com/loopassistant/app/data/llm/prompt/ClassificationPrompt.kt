@@ -33,6 +33,9 @@ Do not report loopType directly. Instead:
 2. If isMaintenance is false, assess three yes/no criteria based on the transcript:
    - stateRetained: does something carry over between repetitions (knowledge, skill, a system, a relationship)?
    - hasFeedbackSignal: is there real evidence of outcome, not just a subjective feeling?
+     Using what you learned — applying it, practising it, trying it out — is an ACTION, not
+     evidence. The transcript must say how it turned out. "I tried applying it at work" is
+     false; "I applied it and it fixed the bug" is true.
    - adjustsBasedOnFeedback: does the user's action actually change based on that feedback?
    Judge each one only on what the transcript actually says. If the transcript states that
    something was NOT done, the corresponding criterion is false — do not assume the user did it

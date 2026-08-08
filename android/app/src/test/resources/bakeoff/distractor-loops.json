@@ -28,5 +28,11 @@
   { "id": "distractor-27", "label": "Chăm sóc mèo" },
   { "id": "distractor-28", "label": "Dọn nhà kho" },
   { "id": "distractor-29", "label": "Làm nến thơm" },
-  { "id": "distractor-30", "label": "Tự may quần áo" }
+  { "id": "distractor-30", "label": "Tự may quần áo" },
+  { "id": "distractor-31", "label": "Tỉa cây bonsai" },
+  { "id": "distractor-32", "label": "Làm xà phòng thủ công" },
+  { "id": "distractor-33", "label": "Làm đồ da thủ công" },
+  { "id": "distractor-34", "label": "Nuôi chim cảnh" },
+  { "id": "distractor-35", "label": "Sưu tầm tiền xu cổ" },
+  { "id": "distractor-36", "label": "Làm album ảnh gia đình" }
 ]

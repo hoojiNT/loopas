@@ -34,6 +34,19 @@ Một loop (không phải MAINTENANCE) chỉ là GROWTH khi **cả ba** điều 
 Ba giá trị này do LLM (tầng Reasoning) suy ra từ transcript, không phải
 người dùng tự đánh giá — vì tự đánh giá dễ thiên vị lạc quan.
 
+**Đem kiến thức ra dùng là một HÀNH ĐỘNG, không phải bằng chứng.** "Thử áp
+dụng vào việc hôm sau" chưa phải `hasFeedbackSignal`; transcript phải nói việc
+đó ra sao thì mới có thông tin quay về vòng lặp để mà điều chỉnh theo. "Áp dụng
+và sửa được bug" thì có.
+
+Đây là một **quyết định**, không phải một phép đo. Bake-off run 5 phát hiện chỗ
+này chưa được định nghĩa: 12 trong 19 model trả lời được đọc ngược với nhãn tay
+ở fixture `cluster-label-case-variant`. Bất đồng đó không phải model kém — câu
+chữ "bằng chứng chứ không phải cảm giác chủ quan" ở trên không nói "áp dụng"
+thuộc bên nào, nên mỗi model tự lấp chỗ trống theo một hướng. Định nghĩa phải
+nằm ở đây và ở `CLASSIFY_SYSTEM_PROMPT`, giống nhau, nếu không thì bảng kết quả
+đang chấm model theo một framework thứ hai không ai viết ra.
+
 Nhưng lưu ý giới hạn: LLM chỉ nhìn thấy **một** transcript, trong khi
 `stateRetained` theo định nghĩa là thuộc tính "qua mỗi vòng". Vì vậy phán
 quyết per-entry chỉ là **ảnh chụp**; verdict ở cấp vòng lặp phải đến từ

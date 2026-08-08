@@ -3,6 +3,10 @@
     "id": "maintenance-commute",
     "transcript": "Sáng nay ăn sáng rồi đi làm, tắc đường 30 phút như mọi hôm.",
     "note": "Sinh hoạt duy trì thuần tuý, không có chiều growth/decay nào đáng đánh giá.",
+    "bannedDistractorLabels": [
+      "Bảo dưỡng xe máy",
+      "Sửa xe đạp"
+    ],
     "expected": {
       "isMaintenance": true,
       "stateRetained": false,
@@ -27,6 +31,11 @@
     "id": "maintenance-dishes",
     "transcript": "Tối nay nấu cơm ăn, rửa bát xong rồi đi ngủ.",
     "note": "Việc nhà lặp lại, chỉ cần không fail.",
+    "bannedDistractorLabels": [
+      "Nấu ăn cuối tuần",
+      "Thử công thức bánh mới",
+      "Pha cà phê thủ công"
+    ],
     "expected": {
       "isMaintenance": true,
       "stateRetained": false,
@@ -311,6 +320,10 @@
     "id": "cluster-maintenance-with-list",
     "transcript": "Trưa nay ăn cơm văn phòng rồi ngủ trưa 20 phút như mọi hôm.",
     "note": "Danh sách không rỗng không được phép ép model khớp bừa. Đây là MAINTENANCE, không thuộc loop nào, và MAINTENANCE thì không có cấp can thiệp.",
+    "bannedDistractorLabels": [
+      "Nấu ăn cuối tuần",
+      "Thử công thức bánh mới"
+    ],
     "activeLoops": [
       { "id": "loop-gym", "label": "Tập gym" },
       { "id": "loop-read", "label": "Đọc sách kỹ thuật" }

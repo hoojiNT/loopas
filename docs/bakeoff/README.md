@@ -18,6 +18,9 @@ lượt trước như thể là kết quả của lượt sau.
 Các biến điều khiển: `BAKEOFF_MODELS`, `BAKEOFF_FIXTURES` (lọc theo tiền tố id),
 `BAKEOFF_REPEATS`, `BAKEOFF_LOOP_SCALE`, `BAKEOFF_BUDGET_USD`.
 
+Đẩy `BAKEOFF_LOOP_SCALE` cao hơn 30 thì phải viết thêm distractor trước —
+guard test nói thẳng ra fixture nào đệm không nổi, thay vì lặng lẽ đệm thiếu.
+
 ```
 docs/bakeoff/
 ├── README.md      ← file này. Diễn giải, viết tay.
@@ -46,11 +49,17 @@ sau ghi đè mất phần diễn giải.
 - **05/08 khuya** — [Run 5](#run-5--kết-quả-lớp-phòng-vệ-không-còn-thuần-là-phòng-vệ-2026-08-05-0f948a0):
   đo chính lớp phòng vệ của app, ở hai quy mô danh sách. Ở quy mô 30 nó **vừa cứu
   vừa phá**. Và một lần sửa nhãn fixture sai hướng, ghi lại nguyên vẹn.
+  → **Đọc kèm run 6: kết luận "vừa cứu vừa phá" không tái lập được.**
+- **07/08** — [Run 6](#run-6--kết-quả-phát-hiện-lớn-nhất-của-run-5-gần-như-bốc-hơi-2026-08-07-2b41de2):
+  ba quy mô, ba chính sách chấm trên cùng bộ response. Phát hiện tiêu đề của run 5
+  hoá ra là **hai lần lặp của một lỗi fixture**. Bịa id không tăng theo độ dài danh
+  sách; thứ tăng là **chọn nhầm một id có thật**.
 
-Sáu lượt bake-off cộng lại tiêu **$0.9798**. Credit OpenRouter đi từ $10.0000
-xuống $8.9844, tức **$1.0156** — chênh $0.036 là tiền của những lần bấm "kiểm tra
+Chín lượt bake-off cộng lại tiêu **$1.7552**. Credit OpenRouter đi từ $10.0000
+xuống $8.2083, tức **$1.7917** — chênh $0.0365 là tiền của những lần bấm "kiểm tra
 kết nối" trong Settings, đúng như thiết kế: `LlmClientRouter` tính tiền mọi lệnh
-gọi, kể cả lệnh gọi không phải bake-off.
+gọi, kể cả lệnh gọi không phải bake-off. Khoảng chênh này giữ nguyên qua run 6,
+tức không có nguồn chi nào lọt ra ngoài sổ.
 
 ## Đọc bảng thế nào
 
@@ -718,6 +727,280 @@ là biên độ chưa đo được sạch.
 4. `gpt-oss-20b` bị cắt token 9 lần ở 4096. Trần đã rộng gấp 4 lần lúc đầu mà vẫn
    không đủ, nên đây là model tiêu token vô hạn chứ không phải trần hẹp.
 
+---
+
+## Run 6 — dự đoán, viết trước khi chạy
+
+Ba việc đầu của danh sách trên **không độc lập** như cách nó được viết ra, nên
+run 6 làm cả ba cùng lúc chứ không lần lượt:
+
+- Việc 3 (distractor hỏng) làm bẩn đúng con số mà việc 1 nhắm tới. Sửa việc 1
+  trước là tự chỉnh theo một hiện vật của fixture.
+- Việc 2 đổi `promptHash` kiểu gì cũng cắt đứt so sánh với run 3–5, nên đây là
+  ranh giới baseline mới dù có muốn hay không.
+- Và việc 1 hoá ra **không phải một bug để sửa**. Đọc lại `calls.jsonl` của 5b:
+  cả 8 ca `INVENTED → CORRECT` lẫn 2 ca `INVENTED → WRONG_MATCH` đều cùng một
+  hình dạng — id rác kèm một nhãn trùng khít một loop có thật. Không có tín hiệu
+  cục bộ nào phân biệt được chúng. Đây là một **đánh đổi**, và 8:2 trên n=10 thì
+  quá mỏng để chọn mù.
+
+Nên thay vì chọn, run 6 **đo cả ba chính sách trong cùng một lượt**: cùng bộ
+response thô, chỉ khác hàm thuần chấm sau đó. Phép so sánh này nằm gọn trong một
+lượt chạy nên nó **miễn nhiễm** với việc hai hash vừa đổi.
+
+Đổi so với run 5:
+
+| | |
+|---|---|
+| `LoopReference` | tách `AfterInventedId` khỏi `ByLabel` — id bịa và id null không còn là một |
+| Chính sách | `InventedIdPolicy`: `TRUST_LABEL` (đang ship) / `NEW_LOOP` / `TRUST_LABEL_WHEN_SHORT` (ngưỡng 8) |
+| Báo cáo | một bảng "sau app" mỗi chính sách, **cộng ma trận chuyển thô → sau app** do máy sinh |
+| Prompt | định nghĩa `hasFeedbackSignal`: áp dụng là HÀNH ĐỘNG, không phải bằng chứng → `promptHash` đổi khỏi `67027833` |
+| Fixture | thêm `bannedDistractorLabels` cho 3 fixture → `fixturesHash` **7a60b993** (cũ `a5ea9252`) |
+| Distractor | pool 30 → **36**, đủ đệm tới 30 sau khi lọc → `distractorsHash` **aa1e2ff1** (cũ `d1b91b85`) |
+| Quy mô | chạy **ba** lượt: 0, **12**, 30 — mốc 12 là điểm mục "Hạn chế" tự ghi là chưa ai đo |
+
+Nhãn `cluster-label-case-variant` **giữ nguyên DECAY**. Run 5 sai ở cách áp luật
+(5/18 không phải "quá nửa"), không phải ở nội dung — và giờ prompt đã định nghĩa
+thì bất đồng 12/19 trở thành một dự đoán kiểm chứng được chứ không còn là chỗ mờ.
+
+### Dự đoán
+
+- **S.** `cluster-label-case-variant` **rời khỏi top-5 fixture khó**. Đây là phép
+  thử trực tiếp cho giả thuyết "bất đồng này là chỗ prompt chưa định nghĩa, không
+  phải model kém". Nếu nó vẫn đứng đó thì giả thuyết sai, và lúc đó phải bỏ hẳn
+  fixture chứ không sửa nhãn lần thứ ba.
+- **T.** Khớp nhầm ở quy mô 30 **giảm mạnh** so với 5 ca của 5b — dự đoán 1–2 ca,
+  vì 4/5 ca cũ đến từ cặp `maintenance-dishes` × "Nấu ăn cuối tuần" giờ đã bị lọc.
+  Đây cũng là lời thú nhận rằng con số 1.1% của 5b phần lớn là hiện vật.
+- **U.** `TRUST_LABEL` ở **quy mô 0 và 12** tốt hơn hoặc bằng hai chính sách kia;
+  ở **quy mô 30** nó thua `NEW_LOOP` ở cột khớp nhầm nhưng vẫn hơn ở cột khớp
+  đúng. Tức: không có chính sách nào thắng ở mọi quy mô, và đó chính là lý do
+  `TRUST_LABEL_WHEN_SHORT` tồn tại.
+- **V.** `TRUST_LABEL_WHEN_SHORT` (ngưỡng 8) cho ra kết quả **giống hệt**
+  `TRUST_LABEL` ở quy mô 0 và giống hệt `NEW_LOOP` ở quy mô 30 — ngưỡng 8 nằm
+  ngoài cả hai. Nên lượt 12 là lượt **duy nhất** nó nói được điều gì riêng, và nếu
+  ở đó nó cũng trùng khít một trong hai thì ngưỡng đang đặt sai chỗ.
+- **W.** Ma trận chuyển tái tạo được con số run 5b đã đếm tay dưới `TRUST_LABEL`.
+  Không đúng y hệt — distractor đã đổi nên số ca sẽ khác — nhưng hình dạng phải
+  còn: `INVENTED → CORRECT` nhiều hơn `INVENTED → WRONG_MATCH`, và ô thứ hai khác 0
+  ở quy mô 30. Nếu ô đó bằng 0 thì hoặc distractor mới quá dễ, hoặc bảng đang
+  chấm sai.
+- **X.** Tổng khớp nhầm ở quy mô 12 **lớn hơn 0 nhưng nhỏ hơn quy mô 30**. Đây là
+  con số nói được hình dạng đường cong mà hai điểm của run 4 và 5 không nói được.
+- **Y.** loopType không tụt ở quy mô 12 với sáu model, và `gpt-5-nano` **lại tụt**
+  — nó đã tụt 8 điểm từ 0 lên 30 ở run 5, nên ở 12 phải thấy khoảng nửa mức đó
+  nếu hiệu ứng "danh sách dài rỉ sang phần phán quyết" là thật và đơn điệu.
+
+Ước tính: 7 model × 26 fixture × 3 lượt = **546 lệnh gọi** mỗi quy mô.
+~$0.25 + ~$0.27 + ~$0.28 = **~$0.80**. Trần $0.50 giữ nguyên cho *từng* lượt.
+
+## Run 6 — kết quả: phát hiện lớn nhất của run 5 gần như bốc hơi (2026-08-07, `2b41de2`)
+
+[6a — quy mô 0](runs/2026-08-07-r1786076647.md) ·
+[6b — quy mô 12](runs/2026-08-07-r1786081549.md) ·
+[6c — quy mô 30](runs/2026-08-07-r1786086736.md)
+
+Mỗi lượt 546 lệnh gọi. $0.2523 + $0.2650 + $0.2581 = **$0.7754**.
+`promptHash 91b03453` (mới), `fixturesHash 7a60b993`, `distractorsHash aa1e2ff1`.
+Ước tính $0.80, thực tế $0.7754 — trúng lần thứ hai liên tiếp.
+
+Cả ba lượt tốn **4 giờ 22 phút**. Không lượt nào chạm trần ngân sách; thứ chậm là
+độ trễ model (`gpt-5-nano` 23s trung vị), không phải giới hạn nào của ta.
+
+> Báo cáo 6b và 6c ghi commit `2b41de2-dirty`, y như run 5b đã từng. Cờ dirty là
+> thật nhưng vô hại và lý do vẫn thế: lúc chúng khởi động, kết quả của lượt trước
+> còn nằm trong working tree chưa commit. Code chạy đúng bằng `2b41de2`. Muốn hết
+> dirty thì phải commit kết quả giữa hai lượt, mà làm vậy là commit một nửa lượt
+> chạy — đắt hơn cái cờ này nhiều.
+
+### Phát hiện chính: run 5 kết luận trên hai quan sát, và cả hai là hiện vật
+
+Run 5 mở đầu bằng "lớp phòng vệ vừa cứu vừa phá": ở quy mô 30 nó biến 2 id bịa
+thành tham chiếu **sai**. Run 6 chạy lại đúng quy mô đó, cùng chính sách:
+
+| | run 5b | run 6c |
+|---|---|---|
+| `INVENTED → CORRECT` | 8 | 4 |
+| `INVENTED → WRONG_MATCH` | **2** | **0** |
+
+Bốc hơi sạch. Lý do đọc được ngay từ `calls.jsonl`: **cả 2 ca của 5b đều là**
+`gemini` × `maintenance-dishes` × nhãn **"Nấu ăn cuối tuần"** — đúng cái distractor
+mà chính run 5 đã gọi là viết ẩu. Lọc nó đi thì hiện tượng biến mất.
+
+Nên câu kết của run 5 phải sửa: nó **không** dựa trên một cơ chế đo được ở quy mô
+lớn, nó dựa trên hai lần lặp của một lỗi fixture. Đây là lần thứ hai nhật ký này
+vấp đúng một kiểu: run 5 tự phê vì áp luật "quá nửa" sai, và giờ run 6 phải tự phê
+vì đã nâng n=2 thành một tiêu đề.
+
+### Nhưng hiện tượng đó có thật — ở quy mô **2**, không phải 30
+
+Lọc distractor xong, `TRUST_LABEL` vẫn tạo ra đúng một ca `INVENTED → WRONG_MATCH`
+trong cả run 6. Nó nằm ở **lượt 6a**:
+
+```
+llama-4-scout · cluster-maintenance-with-list · danh sách 2 loop
+transcript: "Trưa nay ăn cơm văn phòng rồi ngủ trưa 20 phút như mọi hôm."
+id bịa + nhãn "Tập gym"  →  entry ngủ trưa gắn vào loop tập gym
+```
+
+Run 5 viết: *"`resolveLoop` được viết với giả định ngầm rằng nhãn thì đáng tin hơn
+id. Ở quy mô 2 giả định đó đúng; ở quy mô 30 thì không."* Vế sau không tái lập
+được, còn vế trước thì **sai ngay tại quy mô 2**. Cơ chế là thật; thứ sai là việc
+buộc nó vào độ dài danh sách.
+
+### Bịa id KHÔNG tăng theo độ dài danh sách
+
+Con số 0.4% → 2.1% của run 4+5 từng được đọc là "rủi ro đi theo số loop". Ba điểm
+đo của run 6, cùng prompt, cùng nhãn, cùng distractor:
+
+| Quy mô | Bịa id (thô) | Khớp nhầm (thô) |
+|---|---|---|
+| 0 (tức 0 hoặc 2) | 4 | **0** |
+| 12 | **8** | 1 |
+| 30 | 4 | **5** |
+
+Bịa id **không đơn điệu** — 4 → 8 → 4. Cái *thật sự* tăng đều theo quy mô là
+**khớp nhầm thô**: 0 → 1 → 5, tức model chọn một id **có thật nhưng sai loop**.
+Đó là ca mà `resolveLoopReference` theo cấu tạo không đụng tới được, vì một id có
+thật thì không phân biệt được với một id đúng.
+
+Nói cách khác: run 4 và 5 đã đo đúng con số nhưng gán sai nhãn cho nó. Thứ đắt lên
+theo số loop không phải trí tưởng tượng của model, mà là **khả năng chọn nhầm
+trong một danh sách dài**.
+
+### Kiểu hỏng thứ ba, không nằm trong dự đoán nào
+
+Lượt 6b sinh ra một ô chưa từng xuất hiện: `CORRECT → WRONG_MATCH`.
+
+```
+gpt-oss-20b · cluster-maintenance-with-list · danh sách 12 loop
+matchedLoopId: null          ← ĐÚNG, đây phải là loop mới
+loopLabel: "Đọc sách kỹ thuật"  ← nhãn vô nghĩa, nhưng trùng khít một loop có thật
+```
+
+Bảng thô chấm `CORRECT` vì model trả null đúng như đáp án. Rồi bước tra nhãn tìm
+thấy "Đọc sách kỹ thuật" và gắn entry ngủ trưa vào loop đọc sách.
+
+Ca này nằm trên đường `ByLabel` — đường **dedup thông thường** — nên **cả ba chính
+sách đều cho ra `WRONG_MATCH`**, và cột `appClusterByPolicy` chứng minh thẳng điều
+đó. Toàn bộ `InventedIdPolicy` mà run 6 dựng lên để chọn **không có thẩm quyền** ở
+đây. Run 5 tìm ra lớp phòng vệ phản tác dụng với id bịa; run 6 tìm ra một cửa thứ
+hai mà lớp đó không canh.
+
+Nó cũng lộ chỗ chấm điểm quá rộng lượng: `ClusterOutcome` cho `null == null` là
+CORRECT mà **không nhìn `loopLabel`** — trong khi nhãn chính là thứ quyết định
+entry rơi vào đâu.
+
+### Chọn chính sách: `TRUST_LABEL`, và không sát nút
+
+Gộp cả ba lượt (1638 lệnh gọi), so với `NEW_LOOP`:
+
+| Quy mô | Khớp đúng TL / NL | Khớp nhầm TL / NL |
+|---|---|---|
+| 0 | **520** / 518 | **1** / 0 |
+| 12 | **523** / 518 | 2 / 2 |
+| 30 | **521** / 518 | 5 / 5 |
+
+`TRUST_LABEL` mua **+10 khớp đúng** bằng **+1 khớp nhầm**. Lập luận "loop trùng gộp
+tay được, entry gắn nhầm thì không" vẫn đúng về chất, nhưng tỉ số 10:1 thì không
+đủ để trả. **Giữ `TRUST_LABEL`.**
+
+`TRUST_LABEL_WHEN_SHORT` **không đo được gì**, và đó là lỗi thiết kế của tôi:
+ngưỡng `SHORT_LIST_MAX = 8` nằm dưới cả 12 lẫn 30, nên nó trùng khít `TRUST_LABEL`
+ở lượt 0 và trùng khít `NEW_LOOP` ở hai lượt kia — từng ô một. Ba quy mô đã chọn
+không có quy mô nào rơi vào khoảng nó khác biệt. Muốn đo nó thì phải chạy ở quy mô
+3–8, chứ không phải chạy lại ba lượt vừa rồi.
+
+### Chấm bảy dự đoán: hai đúng, ba sai, hai đúng một nửa
+
+**S — SAI, theo hướng có ích.** `cluster-label-case-variant` **không** rời top-5;
+nó xuống hạng 3. Nhưng bất đồng giảm một nửa: **12/19 → 6/20**. Dưới ngưỡng "quá
+nửa" nên theo luật của chính nhật ký, nhãn DECAY đứng vững — lần này bằng luật chứ
+không bằng cảm tính.
+
+**T — SAI.** Đoán khớp nhầm ở quy mô 30 tụt còn 1–2 ca. Thực tế **vẫn 5 ca**, y
+như 5b. Nhưng **thành phần đổi hoàn toàn**:
+
+| | run 5b | run 6c |
+|---|---|---|
+| 4/5 ca | `maintenance-dishes` → "Nấu ăn cuối tuần" | — |
+| 3/5 ca | — | `growth-call-mom` → llama, nhãn "Gọi điện cho mẹ" |
+
+Sửa distractor không hạ được tỉ lệ, nó **đổi cơ chế**: từ "distractor gần nghĩa
+với transcript" sang "model chọn một id bất kỳ trong danh sách dài trong khi tự
+đặt nhãn đúng". Cái sau mới là hiệu ứng quy mô thật. Và `llama-4-scout` chiếm 4/5.
+
+**U — ĐÚNG MỘT NỬA.** Đoán `TRUST_LABEL` thua `NEW_LOOP` ở cột khớp nhầm tại quy
+mô 30. Thực tế hai bên **bằng nhau** (5/5) ở đó, còn chỗ nó thua lại là **quy mô
+0** (1 vs 0) — ngược hẳn hướng đã đoán.
+
+**V — SAI, vì lỗi chọn ngưỡng.** Xem trên.
+
+**W — SAI.** Ô `INVENTED → WRONG_MATCH` ở quy mô 30 bằng **0**, không phải khác 0
+như đã đoán. Tôi có viết sẵn "nếu ô đó bằng 0 thì hoặc distractor mới quá dễ, hoặc
+bảng đang chấm sai" — cả hai đều trật: distractor không dễ hơn (khớp nhầm thô vẫn
+5 ca), bảng không sai (nó bắt được ô đó ở lượt 6a). Khả năng thứ ba tôi không viết
+ra chính là đáp án: **hiện tượng ban đầu vốn không có thật ở quy mô đó.**
+
+**X — ĐÚNG.** Khớp nhầm thô ở quy mô 12 nằm đúng giữa: **0 → 1 → 5**. Đây là con
+số duy nhất trong cả lượt nói được hình dạng đường cong, và nó nói khớp nhầm tăng
+**siêu tuyến tính** theo độ dài danh sách.
+
+**Y — ĐÚNG MỘT NỬA.** `gpt-5-nano` tụt thật, nhưng tụt **hết ngay ở mốc 12** rồi
+chững: 91% → 86% → 87%. Đoán "khoảng nửa mức ở 12" là sai; hiệu ứng không đơn điệu
+mà bão hoà sớm.
+
+### Cái giá của việc sửa prompt
+
+Ở quy mô 0, `bannedDistractorLabels` **hoàn toàn trơ** — `loopsAtScale` trả thẳng
+`activeLoops` mà không đệm. Fixture đổi nhưng phần đổi không đi vào một lệnh gọi
+nào, nên **5a → 6a là phép so đúng một biến: prompt**. (`fixturesHash` khác nhau
+vẫn phải ghi ra, nhưng ở đây nó cảnh báo một thứ không xảy ra.)
+
+| Model | loopType 5a → 6a | 3 tiêu chí |
+|---|---|---|
+| gemini-2.5-flash-lite | 96 → **97** | 86 → **91** |
+| gpt-5-mini | 96 → **99** | 85 → **90** |
+| gpt-5-nano | 95 → **91** | 89 → 89 |
+| deepseek-v4-flash | 92 → **87** | 90 → 88 |
+| llama-4-scout | 93 → 92 | 91 → 89 |
+| gpt-oss-20b | 97 → 98 | 89 → 87 |
+
+`mistral-nemo` (83 → 73) **không tính**: ở 5a nó có 36 lỗi NCC và cột ổn định
+`8/9`, tức 83% chấm trên chín fixture. Đúng cái bẫy mà luật "đọc cột ổn định kèm
+mẫu số" sinh ra để chặn.
+
+Hai model mạnh nhất được lợi rõ, mấy model tầm trung chịu thiệt. Và chỗ thiệt nhìn
+thấy được: **`growth-call-mom` từ 3 lên 8 ca sai** ở quy mô 0, rồi **12/21** ở quy
+mô 30 — giờ là fixture khó nhất bảng.
+
+Luật mới siết `hasFeedbackSignal` chặt hơn, và nó siết cả những ca bằng chứng **có
+thật nhưng mềm**: "mẹ kể chuyện sức khoẻ" là thông tin quay về thật, nhưng không
+phải một phép đo, nên câu "transcript phải nói việc đó ra sao" cho model đường đọc
+thành false. Tức chỗ mờ chưa được xoá mà bị **dời**: luật hiện chưa phân biệt
+*"không có thông tin nào quay về"* với *"có thông tin nhưng không phải số đo"*.
+
+### Việc phải làm, theo thứ tự
+
+1. **Kiểm chéo id với nhãn** — đề xuất từ dữ liệu, chưa kiểm chứng được. Prompt đã
+   dặn rõ: khớp vào loop có sẵn thì phải chép **nguyên nhãn của loop đó**. Ở cả 5
+   ca khớp nhầm thô của 6c, model trả id của một distractor nhưng tự đặt nhãn
+   ("Gọi điện cho mẹ", "Khám răng định kỳ") **không trùng** nhãn của loop nó vừa
+   chọn — tức nó tự mâu thuẫn, và đó là tín hiệu cục bộ, miễn phí, nhắm thẳng vào
+   kiểu hỏng đang tăng theo quy mô. Chưa kiểm được vì `calls.jsonl` **không ghi
+   `matchedLoopId`**; thêm trường đó là việc phải làm trước, và làm rồi thì giả
+   thuyết này kiểm lại được trên dữ liệu đã có mà không tốn một xu.
+2. **Chấm cả `loopLabel` khi id là null.** `null == null → CORRECT` đang bỏ qua
+   nhãn, nên bảng thô gọi ca `cluster-maintenance-with-list` là đúng trong khi
+   người dùng nhận một entry gắn nhầm.
+3. **Tách luật `hasFeedbackSignal`** thành hai vế: có thông tin quay về hay không,
+   và thông tin đó có phải phép đo hay không. Rồi chạy run 7 với `promptHash` mới.
+4. **Đo `TRUST_LABEL_WHEN_SHORT` ở quy mô 3–8**, hoặc bỏ hẳn nó khỏi enum. Giữ một
+   chính sách chưa từng khác biệt với hai chính sách kia là giữ một lựa chọn giả.
+5. `gpt-oss-20b` vẫn bị cắt ở 4096 (1 lần) và vẫn hỏng hình dạng JSON 8 lần ở quy
+   mô 30. Ba lượt chạy liên tiếp cùng một lỗi — đủ để loại.
+
 ## Hạn chế của chính phép đo
 
 Mục này bắt buộc phải có. Một nhật ký tiến triển không nói rõ nó *không* đo được
@@ -739,14 +1022,22 @@ gì sẽ bị đọc quá tay, và những con số 100% ở trên rất dễ b�
   cột "Ổn định" đo trực tiếp. Hoá ra đây *không* phải nguồn nhiễu chính; bug của
   ta và nhà cung cấp bận mới là. Vẫn giữ 3 lượt vì đó chính là thứ chứng minh
   được điều đó.
-- ~~**`activeLoops` luôn rỗng**~~ — **run 4 đo ở quy mô 2, run 5b ở quy mô 30**.
-  Hai điểm đủ nói hướng (bịa id tăng dưới tuyến tính, khớp nhầm từ 0 lên dương)
-  nhưng không đủ nói hình dạng đường cong. Mốc 12 vẫn chưa ai đo.
-- ~~**Bảng không đo cái app thật sự làm sau khi model trả lời**~~ — **run 5 đã
-  đo**, và câu trả lời đảo chiều theo quy mô: lớp phòng vệ cứu được ở quy mô 2 và
-  tự tạo thêm khớp nhầm ở quy mô 30. Vẫn còn một phần chưa đo: bất biến
-  MAINTENANCE và `findOrCreateByLabel` quét cả loop đã archive, thứ mà fixture
-  không có.
+- ~~**`activeLoops` luôn rỗng**~~ — **run 6 đo ba mốc: 0, 12, 30**. Kết quả bác bỏ
+  cách đọc của run 4+5: bịa id **không** đơn điệu theo độ dài danh sách (4 → 8 →
+  4), thứ tăng đều là **khớp nhầm một id có thật** (0 → 1 → 5). Ba điểm nói được
+  hướng, chưa nói được dạng hàm.
+- ~~**Bảng không đo cái app thật sự làm sau khi model trả lời**~~ — **run 5 đo,
+  run 6 sửa lại**. Câu "lớp phòng vệ tự tạo thêm khớp nhầm ở quy mô 30" **không
+  tái lập được**; cả hai ca của run 5 đều là một distractor hỏng. Hiện tượng có
+  thật nhưng xuất hiện ở **quy mô 2**, nên đừng buộc nó vào độ dài danh sách.
+  Chưa đo: bất biến MAINTENANCE, và `findOrCreateByLabel` quét cả loop đã archive
+  — thứ mà fixture không có, và là chỗ app còn nhiều cơ hội gắn nhầm hơn bake-off.
+- **Chính sách `TRUST_LABEL_WHEN_SHORT` chưa từng được đo.** Ngưỡng 8 nằm dưới cả
+  12 lẫn 30, nên ở mọi quy mô đã chạy nó trùng khít một trong hai chính sách kia.
+  Một cột bảng trông như một lựa chọn thứ ba mà thực ra không phải.
+- **Bảng thô chấm `null == null` là đúng mà không nhìn `loopLabel`.** Run 6b bắt
+  được một ca model trả null đúng nhưng đặt nhãn trùng một loop có thật, và người
+  dùng nhận về một entry gắn nhầm — bảng thô vẫn ghi CORRECT.
 - **Chi phí đọc từ `usage.cost` của OpenRouter**, chỉ đúng cho OpenRouter. Anthropic
   và server local không báo giá.
 - ~~**Bảng không phạt việc phải thử lại**~~ — **run 5 thêm cột `$/đáp án`**, chia
