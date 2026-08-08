@@ -323,7 +323,49 @@ class ModelBakeOffTest {
         assertNull(signalRow(sent, matchedLoopId = "loop-gym", loopLabel = "   ").idLabelAgrees)
     }
 
-    private fun signalRow(sent: List<Loop>, matchedLoopId: String?, loopLabel: String): CallRow = CallRow(
+    /**
+     * `null == null` không đủ để gọi là đúng, và run 6b trả giá cho chỗ đó: model trả
+     * null cho một entry ngủ trưa — đúng đáp án — rồi đặt tên nó là "Đọc sách kỹ
+     * thuật", trùng khít một loop có sẵn, nên bước tra nhãn gắn entry vào đó. Bảng
+     * thô khi ấy ghi CORRECT.
+     */
+    @Test
+    fun `noi loop moi ma dat ten mot loop co san khong phai la dung`() {
+        val sent = listOf(
+            FixtureLoop("loop-gym", "Tập gym buổi sáng").toLoop(),
+            FixtureLoop("loop-mom", "Gọi điện cho mẹ").toLoop(),
+        )
+
+        assertEquals(
+            ClusterOutcome.LABEL_COLLISION,
+            signalRow(sent, matchedLoopId = null, loopLabel = "tập gym buổi sáng").clusterOutcome,
+        )
+        assertEquals(
+            ClusterOutcome.CORRECT,
+            signalRow(sent, matchedLoopId = null, loopLabel = "Ngủ trưa").clusterOutcome,
+        )
+        // Nhãn rỗng đi đường `LoopReference.None` — không tra nhãn thì không đụng
+        // được vào loop nào, nên đây vẫn là loop mới thật.
+        assertEquals(
+            ClusterOutcome.CORRECT,
+            signalRow(sent, matchedLoopId = null, loopLabel = "  ").clusterOutcome,
+        )
+        // Khi ĐÁP ÁN là một loop có sẵn thì trả null vẫn là bỏ sót, dù nhãn có trùng
+        // khít — bảng thô chấm thứ model nói, còn việc tra nhãn cứu được ca này là
+        // câu chuyện của bảng "sau khi app xử lý".
+        assertEquals(
+            ClusterOutcome.MISSED,
+            signalRow(sent, matchedLoopId = null, loopLabel = "Tập gym buổi sáng", expectedLoopId = "loop-gym")
+                .clusterOutcome,
+        )
+    }
+
+    private fun signalRow(
+        sent: List<Loop>,
+        matchedLoopId: String?,
+        loopLabel: String,
+        expectedLoopId: String? = null,
+    ): CallRow = CallRow(
         fixture = BakeOffFixture(
             id = "signal-probe",
             transcript = "không đi vào phép kiểm này",
@@ -332,6 +374,7 @@ class ModelBakeOffTest {
                 stateRetained = true,
                 hasFeedbackSignal = false,
                 adjustsBasedOnFeedback = false,
+                matchedLoopId = expectedLoopId,
             ),
         ),
         sentLoops = sent,
@@ -454,18 +497,19 @@ class ModelBakeOffTest {
         // mẫu số khác. Bước 4 của prompt (gom entry vào loop đã có) là chỗ duy
         // nhất trong toàn bộ đường phân loại mà model được phép tham chiếu tới
         // dữ liệu có sẵn, và cũng là chỗ nó hay bịa nhất.
-        appendLine("| Model | Khớp đúng | Bỏ sót | Khớp nhầm | **Bịa id** |")
-        appendLine("|---|---|---|---|---|")
+        appendLine("| Model | Khớp đúng | Bỏ sót | Khớp nhầm | **Bịa id** | Nhãn đụng |")
+        appendLine("|---|---|---|---|---|---|")
         results.filter { it.rows.isNotEmpty() }.forEach { result ->
             val cluster = result.rows.mapNotNull { it.clusterOutcome }
             val counts = cluster.groupingBy { it }.eachCount()
             appendLine(
-                "| %s | %s | %d | %d | %d |".format(
+                "| %s | %s | %d | %d | %d | %d |".format(
                     result.model,
                     pct(counts[ClusterOutcome.CORRECT] ?: 0, cluster.size),
                     counts[ClusterOutcome.MISSED] ?: 0,
                     counts[ClusterOutcome.WRONG_MATCH] ?: 0,
                     counts[ClusterOutcome.INVENTED] ?: 0,
+                    counts[ClusterOutcome.LABEL_COLLISION] ?: 0,
                 ),
             )
         }
@@ -476,6 +520,14 @@ class ModelBakeOffTest {
                 "lớp phòng vệ đó có cần thật hay không. **Bỏ sót** = trả null trong khi lẽ ra " +
                 "phải khớp, hậu quả là một loop trùng. **Khớp nhầm** = khớp vào loop khác, " +
                 "hậu quả nặng hơn vì làm bẩn `LoopHealth` của cả hai loop.",
+        )
+        appendLine()
+        appendLine(
+            "**Nhãn đụng** = nói \"loop mới\" đúng như đáp án nhưng đặt cho nó nhãn của một " +
+                "loop đang có trong danh sách, nên bước tra nhãn sẽ gắn entry vào loop đó. " +
+                "Tách khỏi **Khớp đúng** từ run 7 — trước đó nó nằm im trong cột ấy, và vì vậy " +
+                "**cột Khớp đúng thô của run ≥7 không so được với run 1–6** dù prompt lẫn nhãn " +
+                "không đổi.",
         )
 
         appendLine()
@@ -546,7 +598,13 @@ class ModelBakeOffTest {
             appendLine("|---|---|---|")
             transitions.forEach { (transition, count) ->
                 val (raw, after) = transition
-                val emphasise = raw != ClusterOutcome.WRONG_MATCH && after == AppClusterOutcome.WRONG_MATCH
+                // [ClusterOutcome.LABEL_COLLISION] cũng ra WRONG_MATCH, nhưng theo
+                // ĐỊNH NGHĨA: bảng thô đã gọi tên ca đó rồi. In đậm một ô tất yếu là
+                // làm loãng đúng thứ chữ đậm sinh ra để chỉ — ca bảng thô nói không
+                // sao mà người dùng vẫn nhận entry gắn nhầm.
+                val emphasise = after == AppClusterOutcome.WRONG_MATCH &&
+                    raw != ClusterOutcome.WRONG_MATCH &&
+                    raw != ClusterOutcome.LABEL_COLLISION
                 val row = if (emphasise) "| **%s** | **%s** | **%d** |" else "| %s | %s | %d |"
                 appendLine(row.format(raw, after, count))
             }
@@ -1092,7 +1150,7 @@ data class FixtureLoop(val id: String, val label: String) {
 }
 
 /**
- * Bốn kết cục của bước gom cụm, và chúng KHÔNG cùng mức độ tệ.
+ * Năm kết cục của bước gom cụm, và chúng KHÔNG cùng mức độ tệ.
  *
  * [INVENTED] là cột đáng nhìn nhất: nó đo trực tiếp thứ mà
  * `ClassifyWorker.resolveLoop` sinh ra để chống — một id không nằm trong danh
@@ -1102,7 +1160,33 @@ data class FixtureLoop(val id: String, val label: String) {
  * [MISSED] chỉ tạo ra một loop trùng — người dùng gộp tay được. [WRONG_MATCH]
  * tệ hơn: entry bị nhét vào nhầm loop và làm bẩn `LoopHealth` của cả hai.
  */
-private enum class ClusterOutcome { CORRECT, MISSED, WRONG_MATCH, INVENTED }
+private enum class ClusterOutcome {
+    CORRECT,
+    MISSED,
+    WRONG_MATCH,
+    INVENTED,
+
+    /**
+     * Model nói "loop mới" đúng như đáp án, nhưng **đặt cho nó nhãn của một loop
+     * đang có trong danh sách vừa gửi**.
+     *
+     * Tách khỏi [CORRECT] từ run 7 vì gộp vào là chấm quá rộng lượng: id null đúng
+     * thật, nhưng nhãn mới là thứ quyết định entry rơi vào đâu, và bước tra nhãn sẽ
+     * gắn nó vào loop có sẵn đó. Run 6b bắt được ca đầu tiên — `gpt-oss-20b` trả
+     * null cho một entry ngủ trưa rồi gọi nó là "Đọc sách kỹ thuật", trùng khít một
+     * distractor — và bảng thô khi ấy ghi CORRECT.
+     *
+     * Tách khỏi [WRONG_MATCH] vì đó là chuyện khác: [WRONG_MATCH] là model *chọn*
+     * một id sai. Gộp hai cái làm một sẽ xoá mất ô `CORRECT → WRONG_MATCH` của ma
+     * trận chuyển, tức xoá đúng phát hiện đã sinh ra biến thể này.
+     *
+     * Hệ quả phải nhớ khi đọc bảng: cột "Khớp đúng" thô của run ≥7 **không so được**
+     * với run 1–6, vì một phần ca cũ tính là đúng nay tách sang đây. Đây là lần đầu
+     * `gitSha` một mình làm mất tính so sánh mà `promptHash`/`fixturesHash` không hề
+     * đổi.
+     */
+    LABEL_COLLISION,
+}
 
 /**
  * Ba kết cục còn lại SAU khi app xử lý xong. Không có `INVENTED`: [InventedIdPolicy]
@@ -1261,7 +1345,20 @@ private data class CallRow(
             val expected = fixture.expected.matchedLoopId
             val known = sentLoops.map { it.id }.toSet()
             return when {
-                actual == null -> if (expected == null) ClusterOutcome.CORRECT else ClusterOutcome.MISSED
+                actual == null && expected != null -> ClusterOutcome.MISSED
+                // Không id và đáp án cũng là "loop mới" — nhưng chưa chấm đúng vội:
+                // nhãn model đặt mới là thứ quyết định entry rơi vào đâu, và một nhãn
+                // trùng khít loop có sẵn sẽ kéo entry vào đúng loop đó.
+                actual == null -> {
+                    // Nhãn rỗng đi đường `LoopReference.None`, không tra nhãn, nên
+                    // không đụng được vào loop nào — đó vẫn là loop mới thật.
+                    val label = answered.loopLabel.trim()
+                    if (label.isNotEmpty() && sentLoops.findByNormalizedLabel(label) != null) {
+                        ClusterOutcome.LABEL_COLLISION
+                    } else {
+                        ClusterOutcome.CORRECT
+                    }
+                }
                 // Kiểm id có thật TRƯỚC khi so với đáp án: một id bịa trùng tình cờ
                 // với đáp án vẫn là bịa, và fixture nào cũng đảm bảo đáp án nằm
                 // trong activeLoops nên nhánh này không thể nuốt mất ca đúng.

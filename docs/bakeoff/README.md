@@ -1000,9 +1000,22 @@ thành false. Tức chỗ mờ chưa được xoá mà bị **dời**: luật hi
    `distractor-loops.json` tại đúng hash của lượt chạy đó. Con số đầu tiên phải chờ
    run 7. Đó chính là lý do ghi luôn `matchedLoopLabel` và `expectedLoopId` thay vì
    chỉ mỗi id: để lần sau không lặp lại đúng chỗ này.
-2. **Chấm cả `loopLabel` khi id là null.** `null == null → CORRECT` đang bỏ qua
-   nhãn, nên bảng thô gọi ca `cluster-maintenance-with-list` là đúng trong khi
-   người dùng nhận một entry gắn nhầm.
+2. ~~**Chấm cả `loopLabel` khi id là null.**~~ **Xong.** `null == null → CORRECT`
+   đang bỏ qua nhãn, nên bảng thô gọi ca `cluster-maintenance-with-list` là đúng
+   trong khi người dùng nhận một entry gắn nhầm. Giờ ca đó thành kết cục thứ năm,
+   `LABEL_COLLISION`, với cột riêng **"Nhãn đụng"**.
+
+   Tách thành biến thể mới chứ không gộp vào `WRONG_MATCH`, vì hai chuyện khác
+   nhau: `WRONG_MATCH` là model *chọn* một id sai, còn đây là model nói "loop mới"
+   đúng rồi tự đặt cho nó tên của một loop có sẵn. Gộp lại sẽ xoá mất ô
+   `CORRECT → WRONG_MATCH` của ma trận chuyển — tức xoá đúng phát hiện đã sinh ra
+   biến thể này. Cùng lý do đó, ô `LABEL_COLLISION → WRONG_MATCH` **không** in đậm:
+   nó tất yếu theo định nghĩa, mà chữ đậm là để chỉ ca bảng thô nói không sao.
+
+   **Cái giá:** cột "Khớp đúng" thô của run ≥7 **không so được** với run 1–6, vì
+   một phần ca cũ tính là đúng nay tách sang cột mới. Đây là lần đầu `gitSha` một
+   mình làm mất tính so sánh trong khi `promptHash` lẫn `fixturesHash` không hề
+   đổi — hai hash đó canh *câu hỏi* và *đáp án*, không canh **thước đo**.
 3. **Tách luật `hasFeedbackSignal`** thành hai vế: có thông tin quay về hay không,
    và thông tin đó có phải phép đo hay không. Rồi chạy run 7 với `promptHash` mới.
 4. **Đo `TRUST_LABEL_WHEN_SHORT` ở quy mô 3–8**, hoặc bỏ hẳn nó khỏi enum. Giữ một
@@ -1054,6 +1067,11 @@ gì sẽ bị đọc quá tay, và những con số 100% ở trên rất dễ b�
 - **Độ chính xác là con số của model *ở một độ dài ngữ cảnh*, không phải của riêng
   model.** Run 5b đo được `gpt-5-nano` mất 8 điểm loopType chỉ vì danh sách loop
   dài ra, trong khi `gemini` và `gpt-5-mini` không suy suyển.
+- **`promptHash` và `fixturesHash` không canh được thước đo.** Chúng canh *câu hỏi*
+  và *đáp án*; khi cách chấm điểm đổi thì hai hash vẫn y nguyên và bảng vẫn trông
+  như so được. Run 7 tách `LABEL_COLLISION` khỏi `CORRECT` là ca đầu tiên: cột
+  "Khớp đúng" thô tụt xuống mà không model nào kém đi. Chỉ `gitSha` nói ra điều đó,
+  nên **đổi cách chấm thì phải ghi vào đây**, không có hash nào tự làm thay.
 
 ## Phân tích `calls.jsonl`
 
@@ -1081,6 +1099,10 @@ jq -r 'select(.cluster == "WRONG_MATCH" and .matchedLoopId != null)
 jq -r 'select(.idLabelAgrees != null) | [.idLabelAgrees, .cluster] | @tsv' docs/bakeoff/calls.jsonl \
   | sort | uniq -c
 ```
+
+`cluster` có thêm giá trị thứ năm `LABEL_COLLISION` từ run 7, nên mọi công thức đếm
+theo `cluster` viết trước đó đang gộp ca này vào `CORRECT` trên dòng cũ và tách ra
+trên dòng mới.
 
 `idLabelAgrees` là `null` ở **bốn** ca khác nhau — lệnh gọi hỏng, model không đưa id,
 id bịa, và nhãn rỗng — nên `select(.idLabelAgrees != null)` không đọc được là "các
