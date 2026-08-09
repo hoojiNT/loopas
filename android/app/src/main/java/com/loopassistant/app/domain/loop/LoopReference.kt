@@ -19,6 +19,23 @@ sealed interface LoopReference {
     data class Matched(val loop: Loop) : LoopReference
 
     /**
+     * Id có thật, **nhưng nhãn model tự viết ra không phải nhãn của loop đó**.
+     *
+     * Prompt bắt khớp vào loop có sẵn thì phải chép nguyên nhãn của loop đó, nên
+     * lệch nhau là model tự mâu thuẫn — một tín hiệu cục bộ, không tốn thêm lệnh
+     * gọi và không cần biết đáp án. Nó đáng có variant riêng vì đây là **ca duy
+     * nhất mọi lớp phòng vệ khác đều mù theo cấu tạo**: một id có thật không phân
+     * biệt được với một id đúng, và đó cũng là kiểu hỏng duy nhất tăng theo độ dài
+     * danh sách (run 6: 0 → 1 → 5; run 7: 1 → 2 → 4).
+     *
+     * Run 7 đo trên 1404 lệnh gọi: 10 ca nhãn lệch, trong đó **6 ca là khớp nhầm
+     * thật** (model gắn entry vào một distractor) và 4 ca là **khớp đúng mà nhãn
+     * viết rút gọn** ("Học online" so với "Khoá học online"). Nên đây là một đánh
+     * đổi, không phải một bug — việc phải làm với nó là [ConflictingLabelPolicy].
+     */
+    data class MatchedButLabelDiffers(val loop: Loop, val label: String) : LoopReference
+
+    /**
      * Model KHÔNG đưa id — nó nói "đây là loop mới".
      *
      * Tra nhãn ở ca này là **dedup**, và là đường sống của việc gom cụm: một loop
@@ -59,9 +76,20 @@ fun resolveLoopReference(
     sentLoops: List<Loop>,
 ): LoopReference {
     val matched = matchedLoopId?.let { id -> sentLoops.firstOrNull { it.id == id } }
-    if (matched != null) return LoopReference.Matched(matched)
-
     val label = loopLabel.trim()
+    if (matched != null) {
+        // Nhãn rỗng KHÔNG tính là lệch: nó không khẳng định điều gì để mà mâu
+        // thuẫn với id. Gộp nó vào ca lệch là thổi phồng đúng con số đang cần đọc
+        // chính xác — và ca lệch chỉ có 10 quan sát, nên thổi phồng ở đây rẻ tiền
+        // mà hậu quả thì nằm thẳng trong quyết định có ship hay không.
+        val agrees = label.isEmpty() || Loop.normalizeLabel(label) == Loop.normalizeLabel(matched.label)
+        return if (agrees) {
+            LoopReference.Matched(matched)
+        } else {
+            LoopReference.MatchedButLabelDiffers(matched, label)
+        }
+    }
+
     if (label.isEmpty()) return LoopReference.None
 
     return if (matchedLoopId == null) {
@@ -130,7 +158,54 @@ enum class InventedIdPolicy {
 }
 
 /**
- * Áp [policy] vào ca bịa id. Ba variant còn lại đi thẳng qua — chính sách này chỉ
+ * Làm gì khi id có thật nhưng nhãn model viết ra không khớp nhãn của loop đó.
+ *
+ * Trục này TÁCH khỏi [InventedIdPolicy] vì hai chính sách nói về hai ca rời nhau:
+ * id bịa và id có thật. Gộp làm một enum sẽ đẻ ra những tổ hợp vô nghĩa, và tệ hơn
+ * là làm mất khả năng đổi một trục mà giữ nguyên trục kia.
+ */
+enum class ConflictingLabelPolicy {
+    /**
+     * Tin id, kệ nhãn. Đây là hành vi từ trước tới nay — và trước run 7 thì đây
+     * không phải một lựa chọn, chỉ là chỗ chưa ai nhìn tới.
+     */
+    TRUST_ID,
+
+    /**
+     * Bỏ id, tra nhãn model viết ra — coi như model không đưa id.
+     *
+     * Cẩn thận: bước tra nhãn **tự nó cũng là một cơ chế khớp**, nên nó thừa hưởng
+     * đúng lỗi nó sinh ra để chặn (run 5b). Ở đây nó khác [NEW_LOOP] chỉ khi nhãn
+     * model viết trùng một loop có thật nào đó.
+     */
+    TRUST_LABEL,
+
+    /**
+     * Bỏ cả id lẫn bước tra nhãn, để app tạo loop mới.
+     *
+     * Lập luận là thứ tự giá trị đã ghi ở [InventedIdPolicy.NEW_LOOP]: loop trùng
+     * thì người dùng gộp tay được, entry gắn nhầm thì không có màn hình nào bày ra
+     * để mà sửa. Chấm lại trên 1404 lệnh gọi của run 7 thì chính sách này đổi **6
+     * ca khớp nhầm thành khớp đúng** — cả 6 đều là entry lẽ ra phải tạo loop mới,
+     * bị gắn vào một distractor — và trả giá bằng **4 ca khớp đúng thành loop
+     * trùng**, cả 4 đều do model viết nhãn rút gọn của loop nó vừa khớp đúng.
+     */
+    NEW_LOOP,
+    ;
+
+    companion object {
+        /**
+         * Chưa đổi khỏi [TRUST_ID], và đó là một quyết định chứ không phải quán
+         * tính: 10 quan sát của run 7 là dữ liệu *chấm lại*, không phải dữ liệu của
+         * một lượt chạy dựng riêng để hỏi câu này. Run 8 chấm cả ba trên cùng bộ
+         * response rồi mới đổi.
+         */
+        val SHIPPED = TRUST_ID
+    }
+}
+
+/**
+ * Áp [policy] vào ca bịa id. Các variant còn lại đi thẳng qua — chính sách này chỉ
  * nói về [LoopReference.AfterInventedId], không đụng tới đường tạo loop mới thông
  * thường.
  */
@@ -146,7 +221,30 @@ fun LoopReference.underPolicy(policy: InventedIdPolicy, sentLoopCount: Int): Loo
                     LoopReference.None
                 }
         }
-        is LoopReference.Matched, is LoopReference.ByLabel, LoopReference.None -> this
+        is LoopReference.Matched,
+        is LoopReference.MatchedButLabelDiffers,
+        is LoopReference.ByLabel,
+        LoopReference.None,
+        -> this
+    }
+
+/**
+ * Áp [policy] vào ca id thật mà nhãn lệch. Hai hàm `under*` cố tình rời nhau và
+ * giao hoán được: mỗi hàm chỉ giải quyết variant của mình rồi trả về một
+ * [LoopReference] mà hàm kia coi là đi thẳng qua.
+ */
+fun LoopReference.underLabelPolicy(policy: ConflictingLabelPolicy): LoopReference =
+    when (this) {
+        is LoopReference.MatchedButLabelDiffers -> when (policy) {
+            ConflictingLabelPolicy.TRUST_ID -> LoopReference.Matched(loop)
+            ConflictingLabelPolicy.TRUST_LABEL -> LoopReference.ByLabel(label)
+            ConflictingLabelPolicy.NEW_LOOP -> LoopReference.None
+        }
+        is LoopReference.Matched,
+        is LoopReference.AfterInventedId,
+        is LoopReference.ByLabel,
+        LoopReference.None,
+        -> this
     }
 
 /**

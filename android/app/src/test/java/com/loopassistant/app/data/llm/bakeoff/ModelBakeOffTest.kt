@@ -12,6 +12,7 @@ import com.loopassistant.app.data.llm.parseClassificationResponse
 import com.loopassistant.app.data.llm.prompt.buildClassifyRequest
 import com.loopassistant.app.domain.loop.ClassificationOutcome
 import com.loopassistant.app.domain.loop.ClassificationSource
+import com.loopassistant.app.domain.loop.ConflictingLabelPolicy
 import com.loopassistant.app.domain.loop.GrowthLoopCriteria
 import com.loopassistant.app.domain.loop.InterventionLevel
 import com.loopassistant.app.domain.loop.InventedIdPolicy
@@ -22,6 +23,7 @@ import com.loopassistant.app.domain.loop.LoopStatus
 import com.loopassistant.app.domain.loop.LoopType
 import com.loopassistant.app.domain.loop.findByNormalizedLabel
 import com.loopassistant.app.domain.loop.resolveLoopReference
+import com.loopassistant.app.domain.loop.underLabelPolicy
 import com.loopassistant.app.domain.loop.underPolicy
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.Serializable
@@ -709,6 +711,56 @@ class ModelBakeOffTest {
         }
 
         appendLine()
+        appendLine("### Nếu đem tín hiệu đó ra DÙNG")
+        appendLine()
+        // Bảng trên nói tín hiệu kêu đúng chỗ nào; bảng này nói cái giá của việc
+        // nghe nó. Run 7 chỉ trả lời được câu đầu, và một tín hiệu chưa biết phải
+        // làm gì khi nó kêu thì chưa phải một lớp phòng vệ.
+        appendLine(
+            "Cùng bộ response thô, chỉ khác [ConflictingLabelPolicy] áp sau đó — nên bảng này " +
+                "**không tốn thêm lệnh gọi nào** và nằm gọn trong một lượt chạy. Cột **Khớp nhầm** " +
+                "là ca nặng nhất: entry nằm trong một loop có thật nhưng sai, không màn hình nào " +
+                "bày ra để sửa. **Bỏ sót** chỉ đẻ ra một loop trùng, gộp tay được.",
+        )
+        appendLine()
+        appendLine("| Chính sách | Khớp đúng | Bỏ sót | **Khớp nhầm** |")
+        appendLine("|---|---|---|---|")
+        ConflictingLabelPolicy.entries.forEach { labelPolicy ->
+            val cluster = results.flatMap { it.rows }
+                .mapNotNull { it.appClusterOutcome(InventedIdPolicy.SHIPPED, labelPolicy) }
+            val counts = cluster.groupingBy { it }.eachCount()
+            val marker = if (labelPolicy == ConflictingLabelPolicy.SHIPPED) " *(đang ship)*" else ""
+            appendLine(
+                "| `%s`%s | %d | %d | %d |".format(
+                    labelPolicy,
+                    marker,
+                    counts[AppClusterOutcome.CORRECT] ?: 0,
+                    counts[AppClusterOutcome.MISSED] ?: 0,
+                    counts[AppClusterOutcome.WRONG_MATCH] ?: 0,
+                ),
+            )
+        }
+        appendLine()
+        // Cùng lý do như cảnh báo của InventedIdPolicy: ba dòng giống hệt nhau vẫn
+        // trông y như ba phép đo.
+        val labelVectors = ConflictingLabelPolicy.entries.associateWith { labelPolicy ->
+            results.flatMap { it.rows }
+                .map { it.appClusterOutcome(InventedIdPolicy.SHIPPED, labelPolicy) }
+        }
+        val labelCollapsed = ConflictingLabelPolicy.entries.flatMapIndexed { index, policy ->
+            ConflictingLabelPolicy.entries.drop(index + 1)
+                .filter { labelVectors[policy] == labelVectors[it] }
+                .map { policy to it }
+        }
+        labelCollapsed.forEach { (a, b) ->
+            appendLine(
+                "⚠️ `$a` và `$b` cho ra **kết cục giống hệt nhau ở từng lệnh gọi** trong lượt chạy " +
+                    "này — hoặc không có ca nhãn lệch nào, hoặc nhãn model viết ra không trùng " +
+                    "loop nào nên tra nhãn với tạo loop mới ra cùng một chỗ.",
+            )
+        }
+
+        appendLine()
         appendLine("## Fixture khiến nhiều model sai nhất")
         appendLine()
         // Một fixture cả bảng cùng sai thường là nhãn của mình sai hoặc prompt mơ
@@ -832,6 +884,15 @@ class ModelBakeOffTest {
                         appCluster = row.appClusterOutcome(InventedIdPolicy.SHIPPED)?.name,
                         appClusterByPolicy = InventedIdPolicy.entries
                             .mapNotNull { policy -> row.appClusterOutcome(policy)?.let { policy.name to it.name } }
+                            .toMap()
+                            .takeIf { it.isNotEmpty() },
+                        // Hai bản đồ rời nhau chứ không phải tích 3×3: hai chính sách
+                        // nói về hai ca rời nhau, nên chín tổ hợp chỉ làm dòng log to
+                        // gấp ba mà không thêm một sự thật nào.
+                        appClusterByLabelPolicy = ConflictingLabelPolicy.entries
+                            .mapNotNull { p ->
+                                row.appClusterOutcome(InventedIdPolicy.SHIPPED, p)?.let { p.name to it.name }
+                            }
                             .toMap()
                             .takeIf { it.isNotEmpty() },
                         error = row.outcome.exceptionOrNull()?.message?.take(300),
@@ -1129,6 +1190,11 @@ private data class CallLogLine(
      * dòng của run 1–5 không có khoá này.
      */
     val appClusterByPolicy: Map<String, String>? = null,
+    /**
+     * Cùng câu hỏi, chấm theo cả ba [ConflictingLabelPolicy] ở ca id thật mà nhãn
+     * lệch. Có mặt từ run 8; dòng của run 1–7 không có khoá này.
+     */
+    val appClusterByLabelPolicy: Map<String, String>? = null,
     val error: String?,
     /** OURS / MODEL / PROVIDER, null khi lệnh gọi thành công — xem [ErrorClass]. */
     val errorClass: String?,
@@ -1358,10 +1424,15 @@ private data class CallRow(
      */
     val idLabelAgrees: Boolean?
         get() {
-            val picked = pickedLoop ?: return null
-            val label = outcome.getOrNull()?.loopLabel?.trim().orEmpty()
-            if (label.isEmpty()) return null
-            return Loop.normalizeLabel(label) == Loop.normalizeLabel(picked.label)
+            val answered = outcome.getOrNull() ?: return null
+            if (pickedLoop == null) return null
+            if (answered.loopLabel.isBlank()) return null
+            // Hỏi thẳng hàm của domain thay vì so nhãn lại ở đây: từ run 8 luật này
+            // điều khiển một chính sách có thể ship, nên hai định nghĩa song song
+            // lệch nhau một lần là bảng đang chấm một app không tồn tại.
+            val reference =
+                resolveLoopReference(answered.matchedLoopId, answered.loopLabel, sentLoops)
+            return reference !is LoopReference.MatchedButLabelDiffers
         }
 
     /** null khi lệnh gọi hỏng — chưa trả lời thì không phải là gom cụm sai. */
@@ -1412,15 +1483,21 @@ private data class CallRow(
      * nên tra nhãn trong đó cho ra đúng câu trả lời mà `findOrCreateByLabel` sẽ
      * cho trên một DB chỉ chứa từng ấy loop.
      */
-    fun appClusterOutcome(policy: InventedIdPolicy): AppClusterOutcome? {
+    fun appClusterOutcome(
+        policy: InventedIdPolicy,
+        labelPolicy: ConflictingLabelPolicy = ConflictingLabelPolicy.SHIPPED,
+    ): AppClusterOutcome? {
         val answered = outcome.getOrNull() ?: return null
         val reference = resolveLoopReference(answered.matchedLoopId, answered.loopLabel, sentLoops)
             .underPolicy(policy, sentLoops.size)
+            .underLabelPolicy(labelPolicy)
         val attached = when (reference) {
             is LoopReference.Matched -> reference.loop.id
             // null = app sẽ tạo loop mới, đúng nghĩa "không khớp vào loop nào".
             is LoopReference.ByLabel -> sentLoops.findByNormalizedLabel(reference.label)?.id
             is LoopReference.AfterInventedId -> error("underPolicy phải giải quyết xong ca bịa id")
+            is LoopReference.MatchedButLabelDiffers ->
+                error("underLabelPolicy phải giải quyết xong ca nhãn lệch")
             LoopReference.None -> null
         }
         return when {

@@ -108,12 +108,99 @@ class LoopReferenceTest {
         // nhờ vào.
         val untouched = listOf(
             LoopReference.Matched(sent[0]),
+            LoopReference.MatchedButLabelDiffers(sent[0], "Chạy bộ"),
             LoopReference.ByLabel("Chạy bộ"),
             LoopReference.None,
         )
         InventedIdPolicy.entries.forEach { policy ->
             untouched.forEach { reference ->
                 assertEquals(reference, reference.underPolicy(policy, sentLoopCount = 30))
+            }
+        }
+    }
+
+    // ---- id có thật, nhãn lệch ----
+
+    @Test
+    fun `a real id whose label is not that loop's label is reported separately`() {
+        // Ca duy nhất mọi lớp phòng vệ khác đều mù theo cấu tạo: một id có thật
+        // không phân biệt được với một id đúng. Run 7 đo được 6 ca khớp nhầm THẬT
+        // nằm trong đúng hình dạng này.
+        assertEquals(
+            LoopReference.MatchedButLabelDiffers(sent[0], "Gọi điện cho mẹ"),
+            resolveLoopReference("loop-gym", "Gọi điện cho mẹ", sent),
+        )
+    }
+
+    @Test
+    fun `copying the loop's label back, in any casing, is not a conflict`() {
+        // Prompt bắt chép NGUYÊN nhãn, nhưng model hay đổi hoa/thường. Chấm chỗ đó
+        // là lệch thì tín hiệu kêu suốt và vô dụng.
+        assertEquals(LoopReference.Matched(sent[1]), resolveLoopReference("loop-read", "Đọc Sách Kỹ Thuật", sent))
+        assertEquals(LoopReference.Matched(sent[1]), resolveLoopReference("loop-read", "  đọc  sách kỹ thuật ", sent))
+    }
+
+    @Test
+    fun `a blank label alongside a real id is not a conflict`() {
+        // Nhãn rỗng không khẳng định gì để mà mâu thuẫn với id. Đếm nó vào ca lệch
+        // là thổi phồng một con số chỉ có 10 quan sát.
+        assertEquals(LoopReference.Matched(sent[0]), resolveLoopReference("loop-gym", "   ", sent))
+    }
+
+    @Test
+    fun `the label policy decides what a conflict costs`() {
+        val conflict = resolveLoopReference("loop-gym", "Gọi điện cho mẹ", sent)
+
+        // Hành vi đang ship: tin id, kệ nhãn.
+        assertEquals(
+            LoopReference.Matched(sent[0]),
+            conflict.underLabelPolicy(ConflictingLabelPolicy.TRUST_ID),
+        )
+        assertEquals(
+            LoopReference.ByLabel("Gọi điện cho mẹ"),
+            conflict.underLabelPolicy(ConflictingLabelPolicy.TRUST_LABEL),
+        )
+        assertEquals(
+            LoopReference.None,
+            conflict.underLabelPolicy(ConflictingLabelPolicy.NEW_LOOP),
+        )
+    }
+
+    @Test
+    fun `the two policies are about disjoint cases and commute`() {
+        // Hai trục rời nhau là cả lý do chúng là hai enum. Nếu chúng chồng lên nhau
+        // thì thứ tự áp sẽ đổi kết quả, và bake-off đang chấm một app phụ thuộc vào
+        // thứ tự hai dòng code.
+        val all = listOf(
+            resolveLoopReference("loop-gym", "Gọi điện cho mẹ", sent),
+            resolveLoopReference("loop-bia", "Tập gym", sent),
+            resolveLoopReference(null, "Chạy bộ", sent),
+            resolveLoopReference("loop-gym", "Tập gym", sent),
+            resolveLoopReference(null, "", sent),
+        )
+        InventedIdPolicy.entries.forEach { idPolicy ->
+            ConflictingLabelPolicy.entries.forEach { labelPolicy ->
+                all.forEach { reference ->
+                    assertEquals(
+                        reference.underPolicy(idPolicy, 30).underLabelPolicy(labelPolicy),
+                        reference.underLabelPolicy(labelPolicy).underPolicy(idPolicy, 30),
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `no label policy touches the references that are not about a conflicting label`() {
+        val untouched = listOf(
+            LoopReference.Matched(sent[0]),
+            LoopReference.AfterInventedId("Tập gym"),
+            LoopReference.ByLabel("Chạy bộ"),
+            LoopReference.None,
+        )
+        ConflictingLabelPolicy.entries.forEach { policy ->
+            untouched.forEach { reference ->
+                assertEquals(reference, reference.underLabelPolicy(policy))
             }
         }
     }
