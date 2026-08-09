@@ -1,0 +1,22 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "loop-assistant-worker",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-08-09",
+
+  // KV giữ bộ đếm hạn mức và tổng chi tiêu ngày. Cả hai khoá đều có
+  // expirationTtl nên không cần job dọn dẹp; `id` phải thay bằng id thật sau khi
+  // chạy `wrangler kv namespace create QUOTA`.
+  "kv_namespaces": [
+    { "binding": "QUOTA", "id": "REPLACE_ME" }
+  ],
+
+  "vars": {
+    "DEVICE_DAILY_CALLS": "200",
+    "GLOBAL_DAILY_BUDGET_USD": "1.0"
+  }
+
+  // OPENROUTER_API_KEY KHÔNG nằm ở đây: đặt bằng `wrangler secret put`.
+  // File này được commit, `vars` thì hiện ra trong dashboard — một key nằm trong
+  // repo là một key đã lộ.
+}

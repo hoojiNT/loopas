@@ -4,7 +4,6 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.graphics.PixelFormat
-import android.provider.Settings
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -13,7 +12,6 @@ import android.view.WindowManager
 import android.widget.ImageView
 import kotlin.math.abs
 import androidx.core.graphics.toColorInt
-import androidx.core.net.toUri
 import com.loopassistant.app.R
 
 /**
@@ -26,16 +24,6 @@ class OverlayBubbleController(private val context: Context) {
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private var bubbleView: View? = null
 
-    fun hasOverlayPermission(): Boolean = Settings.canDrawOverlays(context)
-
-    fun requestOverlayPermission() {
-        val intent = Intent(
-            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-            "package:${context.packageName}".toUri(),
-        ).apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK }
-        context.startActivity(intent)
-    }
-
     /**
      * Lint đòi override `performClick` cho "custom view" — nhưng đây là
      * `ImageView` chuẩn: nó đã có `performClick` thật, và listener chạm bên dưới
@@ -44,7 +32,7 @@ class OverlayBubbleController(private val context: Context) {
      */
     @SuppressLint("ClickableViewAccessibility")
     fun show() {
-        if (bubbleView != null || !hasOverlayPermission()) return
+        if (bubbleView != null || !context.canDrawOverlayBubble()) return
 
         val view = ImageView(context).apply {
             setImageResource(android.R.drawable.ic_btn_speak_now)

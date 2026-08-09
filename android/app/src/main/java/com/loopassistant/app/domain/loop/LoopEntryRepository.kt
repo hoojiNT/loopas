@@ -12,7 +12,20 @@ interface LoopEntryRepository {
 
     fun observeEntriesForLoop(loopId: String): Flow<List<LoopEntry>>
 
+    /**
+     * Tìm trong transcript và bản tóm tắt. Chuỗi rỗng trả về toàn bộ, nên màn
+     * hình lịch sử chỉ cần một nguồn dữ liệu cho cả hai chế độ (duyệt và tìm).
+     */
+    fun searchEntries(query: String): Flow<List<LoopEntry>>
+
     suspend fun getEntry(entryId: String): LoopEntry?
+
+    /**
+     * Thời điểm ghi nhận cũ nhất, null khi chưa có gì. Mốc để biết một cadence
+     * chưa từng review lần nào đã tới hạn chạy lần đầu chưa —
+     * [ReviewCadence.isCatchUpDue].
+     */
+    suspend fun oldestEntryAt(): Instant?
 
     /**
      * Entry trong một khoảng thời gian — nguồn dữ liệu cho một lần review theo

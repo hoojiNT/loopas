@@ -9,6 +9,7 @@ import com.loopassistant.app.domain.loop.LoopRepository
 import com.loopassistant.app.domain.loop.LoopStatus
 import com.loopassistant.app.ui.navigation.LoopAssistantDestinations
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
@@ -29,15 +30,21 @@ class LoopDetailViewModel @Inject constructor(
             "Thiếu ${LoopAssistantDestinations.LOOP_ID_ARG} khi mở màn hình chi tiết loop"
         }
 
+    private val message = MutableStateFlow<String?>(null)
+
     val uiState: StateFlow<LoopDetailUiState> = combine(
         loopRepository.observeById(loopId),
         entryRepository.observeEntriesForLoop(loopId),
-    ) { loop, entries ->
+        loopRepository.observeAllLoops(),
+        message,
+    ) { loop, entries, allLoops, message ->
         LoopDetailUiState(
             loop = loop,
             entries = entries,
             health = LoopHealth.from(entries),
+            mergeCandidates = allLoops.filter { it.id != loopId },
             isLoading = false,
+            message = message,
         )
     }
         .catch { e -> emit(LoopDetailUiState(isLoading = false, error = e.message)) }
@@ -65,6 +72,26 @@ class LoopDetailViewModel @Inject constructor(
                 if (archived) LoopStatus.ARCHIVED else LoopStatus.ACTIVE,
             )
         }
+    }
+
+    /**
+     * Gộp loop **này** vào [targetId], rồi đóng màn hình: sau khi gộp, loop
+     * đang mở không còn tồn tại.
+     *
+     * Không báo "đã gộp xong" ở đây — màn hình đã đóng. Con số phải nói ra
+     * *trước* khi gộp, ở hộp xác nhận, vì đó mới là lúc người dùng còn quyết
+     * định được. Chỉ khi thất bại mới cần một câu ở lại.
+     */
+    fun mergeInto(targetId: String, onMerged: () -> Unit) {
+        viewModelScope.launch {
+            runCatching { loopRepository.merge(sourceId = loopId, targetId = targetId) }
+                .onSuccess { onMerged() }
+                .onFailure { message.value = it.message ?: "Không gộp được vòng lặp." }
+        }
+    }
+
+    fun messageShown() {
+        message.value = null
     }
 
     private companion object {

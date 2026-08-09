@@ -7,7 +7,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.CircularProgressIndicator
@@ -67,7 +69,7 @@ class QuickCaptureActivity : ComponentActivity() {
 
     private fun startListening() {
         lifecycleScope.launch {
-            runCatching { speechRecognitionManager.listen() }
+            runCatching { speechRecognitionManager.listen(onPartial = viewModel::onPartialTranscript) }
                 .onSuccess { transcript -> viewModel.submit(transcript) }
                 .onFailure { viewModel.onRecognitionFailed(it.message ?: "Không nhận được giọng nói.") }
         }
@@ -89,8 +91,15 @@ private fun QuickCaptureScreen(viewModel: QuickCaptureViewModel, onFinish: () ->
 
     Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
         when (val state = uiState) {
-            is QuickCaptureUiState.Listening ->
+            is QuickCaptureUiState.Listening -> Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 Text("Đang nghe…", style = MaterialTheme.typography.headlineSmall)
+                if (state.partial.isNotBlank()) {
+                    Text(state.partial, style = MaterialTheme.typography.bodyLarge)
+                }
+            }
             is QuickCaptureUiState.Saving -> CircularProgressIndicator()
             // Chỉ báo đã lưu rồi đóng ngay — phán quyết phân loại sẽ tới sau
             // bằng notification, không giữ người dùng lại chờ.

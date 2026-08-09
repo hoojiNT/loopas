@@ -42,6 +42,12 @@ interface LlmCallDao {
     @Insert
     suspend fun insert(call: LlmCallEntity)
 
+    @Query("SELECT * FROM llm_calls ORDER BY createdAt ASC")
+    suspend fun getAllOnce(): List<LlmCallEntity>
+
+    @Query("DELETE FROM llm_calls")
+    suspend fun deleteAll()
+
     @Query(
         """
         SELECT COUNT(*) AS callCount,

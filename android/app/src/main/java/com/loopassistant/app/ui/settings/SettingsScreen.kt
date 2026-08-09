@@ -1,7 +1,8 @@
 package com.loopassistant.app.ui.settings
 
-import android.content.Intent
-import android.provider.Settings
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -14,6 +15,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -25,11 +27,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -37,8 +45,14 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.loopassistant.app.BuildConfig
 import com.loopassistant.app.data.llm.LlmProvider
+import com.loopassistant.app.service.BubbleService
+import com.loopassistant.app.service.canDrawOverlayBubble
+import com.loopassistant.app.service.overlayPermissionIntent
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -46,7 +60,6 @@ fun SettingsScreen(
     onBack: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
-    val context = LocalContext.current
     val state by viewModel.uiState.collectAsState()
     val config = state.config
 
@@ -216,14 +229,229 @@ fun SettingsScreen(
 
             HorizontalDivider()
 
-            Button(onClick = {
-                context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-            }) {
-                Text("Bật bong bóng nổi (Trợ năng)")
-            }
+            BubbleSection(
+                enabled = state.bubbleEnabled,
+                onEnabledChange = viewModel::setBubbleEnabled,
+            )
+
+            HorizontalDivider()
+
+            ExportSection(
+                state = state.export,
+                suggestedFileName = viewModel::suggestedExportFileName,
+                onExport = viewModel::exportTo,
+            )
+
+            ImportSection(
+                state = state.import,
+                onImport = viewModel::importFrom,
+            )
 
             Text("Phiên bản ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall)
         }
+    }
+}
+
+/**
+ * Xuất dữ liệu.
+ *
+ * Dùng trình chọn file của hệ thống (SAF) chứ không tự ghi vào một thư mục:
+ * không cần thêm quyền bộ nhớ nào, và người dùng chọn được chỗ mà họ thật sự
+ * lấy lại được — Drive, thẻ nhớ, máy khác.
+ */
+@Composable
+private fun ExportSection(
+    state: ExportState,
+    suggestedFileName: () -> String,
+    onExport: (Uri) -> Unit,
+) {
+    val createDocument = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri -> uri?.let(onExport) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Dữ liệu của bạn", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "Xuất toàn bộ loop, ghi nhận, review và sổ chi phí ra một file JSON. " +
+                "App không đồng bộ lên đâu cả, nên đây là bản sao duy nhất khi bạn đổi máy.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+
+        OutlinedButton(
+            onClick = { createDocument.launch(suggestedFileName()) },
+            enabled = state != ExportState.Running,
+        ) {
+            Text("Xuất dữ liệu ra JSON")
+        }
+
+        when (state) {
+            is ExportState.Idle -> Unit
+            is ExportState.Running -> Text("Đang ghi…", style = MaterialTheme.typography.bodySmall)
+            // Nói ra con số: một bản backup rỗng và một bản backup hỏng trông
+            // giống hệt nhau nếu chỉ báo "xong".
+            is ExportState.Done -> Text(
+                "Đã xuất ${state.entryCount} ghi nhận.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            is ExportState.Failure -> Text(
+                state.message,
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
+}
+
+/**
+ * Nhập dữ liệu — **thay thế toàn bộ**, không phải nhập chồng.
+ *
+ * Vì nó xoá sạch dữ liệu đang có, hộp xác nhận là bắt buộc và phải nói ra hậu
+ * quả bằng lời chứ không phải "Bạn chắc chứ?". Người mở màn hình này thường
+ * đang khôi phục sau khi mất máy, tức là đang lo — đó là lúc dễ bấm bừa nhất.
+ */
+@Composable
+private fun ImportSection(
+    state: ImportState,
+    onImport: (Uri) -> Unit,
+) {
+    var pendingUri by remember { mutableStateOf<Uri?>(null) }
+
+    val openDocument = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri -> pendingUri = uri }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(
+            onClick = { openDocument.launch(arrayOf("application/json")) },
+            enabled = state != ImportState.Running,
+        ) {
+            Text("Nhập từ file JSON")
+        }
+        Text(
+            "Thay thế toàn bộ dữ liệu đang có bằng nội dung file. Dùng khi khôi phục máy mới.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+
+        when (state) {
+            is ImportState.Idle -> Unit
+            is ImportState.Running -> Text("Đang nạp…", style = MaterialTheme.typography.bodySmall)
+            is ImportState.Done -> Text(
+                "Đã nạp ${state.summary.entries} ghi nhận, ${state.summary.loops} vòng lặp, " +
+                    "${state.summary.reviews} bản review.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            is ImportState.Failure -> Text(
+                state.message,
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
+
+    pendingUri?.let { uri ->
+        AlertDialog(
+            onDismissRequest = { pendingUri = null },
+            title = { Text("Thay thế toàn bộ dữ liệu?") },
+            text = {
+                Text(
+                    "Mọi vòng lặp, ghi nhận, review và sổ chi phí hiện có sẽ bị xoá và " +
+                        "thay bằng nội dung file. Không hoàn tác được.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingUri = null
+                    onImport(uri)
+                }) {
+                    Text("Thay thế")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingUri = null }) { Text("Huỷ") }
+            },
+        )
+    }
+}
+
+/**
+ * Công tắc bong bóng nổi.
+ *
+ * Bong bóng cần đúng một quyền — vẽ đè lên ứng dụng khác — nhưng Android không
+ * cho xin tại chỗ, phải đá sang màn hình hệ thống rồi tự kiểm tra lại lúc quay
+ * về. Vì vậy trạng thái thật của công tắc là **giao** của hai thứ: người dùng
+ * muốn bật, và hệ thống cho phép. Lưu mỗi lựa chọn của người dùng thì công tắc
+ * sẽ hiện "bật" trong khi chẳng có bong bóng nào.
+ */
+@Composable
+private fun BubbleSection(
+    enabled: Boolean,
+    onEnabledChange: (Boolean) -> Unit,
+) {
+    val context = LocalContext.current
+    var hasPermission by remember { mutableStateOf(context.canDrawOverlayBubble()) }
+
+    // Quyền có thể bị đổi ngoài app (Cài đặt hệ thống), nên đọc lại mỗi lần màn
+    // hình quay lại tiền cảnh chứ không chỉ lúc dựng.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasPermission = context.canDrawOverlayBubble()
+                if (hasPermission && enabled) BubbleService.start(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) {
+        // Kết quả trả về luôn là RESULT_CANCELED cho màn hình này — chỉ có cách
+        // hỏi lại hệ thống.
+        hasPermission = context.canDrawOverlayBubble()
+        if (hasPermission) {
+            onEnabledChange(true)
+            BubbleService.start(context)
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Bong bóng ghi nhận", style = MaterialTheme.typography.titleMedium)
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Hiện bong bóng nổi trên mọi ứng dụng", modifier = Modifier.weight(1f))
+            Switch(
+                checked = enabled && hasPermission,
+                onCheckedChange = { wantOn ->
+                    when {
+                        !wantOn -> {
+                            onEnabledChange(false)
+                            BubbleService.stop(context)
+                        }
+                        hasPermission -> {
+                            onEnabledChange(true)
+                            BubbleService.start(context)
+                        }
+                        else -> permissionLauncher.launch(overlayPermissionIntent(context))
+                    }
+                },
+            )
+        }
+
+        Text(
+            if (enabled && !hasPermission) {
+                "Đã bật nhưng thiếu quyền vẽ đè — chạm công tắc để cấp lại."
+            } else {
+                "Cần quyền vẽ đè lên ứng dụng khác. Khi bật sẽ có một notification " +
+                    "thường trực: đó là điều kiện Android đòi để giữ bong bóng sống."
+            },
+            style = MaterialTheme.typography.bodySmall,
+        )
     }
 }
 

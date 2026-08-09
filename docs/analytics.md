@@ -59,6 +59,22 @@ gì tổng hợp nó qua nhiều entry. Tổng hợp lại sẽ biến `stuckAtE
 một cảnh báo chung chung ("loop này có vấn đề") thành một chỉ dẫn cụ thể
 ("loop này không thiếu nỗ lực, nó thiếu một phép đo").
 
+**Đã làm** — `domain/loop/CriteriaFailureProfile.kt`, đọc ra ở
+`LoopHealth.criteriaFailure` và hiện trên màn hình chi tiết loop. Hai quyết
+định phải ghi lại vì bảng trên không nói:
+
+- **Ngưỡng "hỏng kinh niên" là quá nửa số entry đánh giá được**, không phải
+  "từng thiếu một lần". Một lần thiếu là chuyện bình thường của một vòng lặp
+  đang chạy; lấy ngưỡng đó thì gần như mọi loop đều bị chẩn đoán, và một chẩn
+  đoán luôn đúng thì không có thông tin. Kèm sàn 3 entry: phán quyết per-entry
+  chỉ là ảnh chụp, hai ảnh chụp chưa phải một thuộc tính "qua mỗi vòng".
+- **Ba tổ hợp còn lại trong tám tổ hợp được gộp theo chuỗi nhân quả**, không
+  bị bỏ trống. Thiếu `hasFeedbackSignal` *và* `adjustsBasedOnFeedback` đọc là
+  "tích luỹ mù", vì không có phản hồi thì việc không điều chỉnh là **hệ quả**
+  chứ không phải một vấn đề thứ hai — chẩn đoán phải trỏ vào cái nằm trước
+  trong chuỗi, nếu không người dùng đi sửa phần ngọn. Cùng lý do, thiếu
+  `stateRetained` + `adjustsBasedOnFeedback` đọc là "nỗ lực bốc hơi".
+
 #### b) Ma trận chuyển trạng thái cấp can thiệp
 
 Framework khẳng định "không mắc kẹt mãi ở EXECUTION". Khẳng định đó ngụ ý
@@ -362,8 +378,9 @@ gì làm được ngay.
 
 **Giai đoạn A — không đụng schema.** Tính được từ dữ liệu hiện có:
 
-1. Hồ sơ tiêu chí hỏng per-loop (§1a) — thuần `domain/loop/`, test bằng
-   JUnit không cần thiết bị.
+1. ~~Hồ sơ tiêu chí hỏng per-loop (§1a)~~ — **xong**, `CriteriaFailureProfile`,
+   và đã là phần dựng trước của bản review (`LocalReviewDigest`), nên bản review
+   không còn rỗng khi lệnh gọi LLM thất bại. Xem `product.md` P7.
 2. `trend` theo cửa sổ thời gian, song song với bản theo số lượng. Thêm
    index `createdAt` cho `loop_entries` (hiện chỉ có index trên `loopId`).
 3. Ma trận chuyển 3×3 cấp can thiệp; phân biệt leo thang / mắc kẹt / dao

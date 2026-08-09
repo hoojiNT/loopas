@@ -18,6 +18,25 @@ interface LoopDao {
     @Query("SELECT * FROM loops WHERE status = :status ORDER BY createdAt DESC")
     suspend fun getByStatus(status: LoopStatus): List<LoopEntity>
 
+    /** Mọi trạng thái — bản xuất dữ liệu phải giữ cả loop đã lưu trữ */
+    @Query("SELECT * FROM loops ORDER BY createdAt ASC")
+    suspend fun getAllOnce(): List<LoopEntity>
+
+    @Query("SELECT * FROM loops ORDER BY label ASC")
+    fun observeAll(): Flow<List<LoopEntity>>
+
+    /**
+     * Xoá hẳn, chỉ dùng khi gộp loop. Lưu trữ (`ARCHIVED`) là can thiệp cấp
+     * EXISTENCE và phải giữ lịch sử; gộp thì khác — loop nguồn không còn entry
+     * nào, và để nó nằm lại chỉ làm dài thêm đúng cái danh sách mà bake-off run
+     * 6 và run 7 đều đo được là nguồn gây gán sai id.
+     */
+    @Query("DELETE FROM loops WHERE id = :loopId")
+    suspend fun deleteById(loopId: String)
+
+    @Query("DELETE FROM loops")
+    suspend fun deleteAll()
+
     @Query("SELECT * FROM loops WHERE id = :loopId")
     suspend fun getById(loopId: String): LoopEntity?
 

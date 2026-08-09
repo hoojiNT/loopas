@@ -95,6 +95,25 @@ fun LoopHealthCard(health: LoopHealth, modifier: Modifier = Modifier) {
             if (health.stuckAtExecution) {
                 StuckAtExecutionWarning(health, Modifier.padding(top = 12.dp))
             }
+
+            // Đặt sau cảnh báo mắc kẹt vì nó trả lời đúng câu hỏi mà cảnh báo
+            // kia để ngỏ: biết là có vấn đề rồi, nhưng sửa ở đâu.
+            health.criteriaFailure.diagnosis?.let { diagnosis ->
+                Text(
+                    text = "Chẩn đoán: ${diagnosis.displayNameVi}",
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.padding(top = 12.dp),
+                )
+                Text(
+                    text = diagnosis.explanationVi,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Text(
+                    text = "Nên can thiệp ở cấp: ${diagnosis.suggestedLevel.displayNameVi}",
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
         }
     }
 }
