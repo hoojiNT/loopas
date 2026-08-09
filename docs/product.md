@@ -265,10 +265,11 @@ key riêng được. Đắt nhất về công, nhưng không phải chọn giữ
 
 **Chưa triển khai** — đây là mốc lớn nhất còn lại và nó vượt ra ngoài `android/`:
 
-1. **`worker/` (Cloudflare, TypeScript) chưa tồn tại.** `architecture.md` §2 và
-   §3.2 mô tả nó nhưng không có dòng code nào. Cần: proxy `/classify` +
-   `/summarize`, giữ key nhà cung cấp phía server, rate limit theo thiết bị, và
-   một cách nhận diện thiết bị mà không cần tài khoản.
+1. ~~**`worker/` (Cloudflare, TypeScript) chưa tồn tại.**~~ **Đã có** —
+   `POST /v1/classify`, `POST /v1/summarize`, key nhà cung cấp giữ ở server bằng
+   `wrangler secret`, hạn mức theo thiết bị và trần chi tiêu ngày trong KV, nhận
+   diện thiết bị bằng `X-Device-Id` không cần tài khoản. 31 test, chưa deploy.
+   Xem [`worker/README.md`](../worker/README.md).
 2. **Client cần một `LlmProvider` mới** cho proxy. Cùng lý do `OPENROUTER` tách
    khỏi `OPENAI_COMPAT`: nó khác về *policy* (không có key người dùng, có hạn
    mức), không chỉ khác URL.

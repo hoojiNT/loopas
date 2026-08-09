@@ -100,13 +100,19 @@ lệnh thủ công dùng `REPLACE` vì ý định mới nhất mới là ý đ�
 
 Chỉ cần 2-3 endpoint, viết thẳng bằng TypeScript trên Worker — không cần framework nặng, có thể dùng Hono (router nhẹ, chuẩn phổ biến cho Workers) nếu muốn cấu trúc route rõ ràng hơn:
 
-- `POST /classify` — nhận transcript, gọi Claude, trả JSON có cấu trúc (loại loop, cấp độ, tóm tắt)
-- `POST /sync` — nhận batch loop-entries từ client, ghi vào D1 (chỉ cần nếu bật multi-device)
-- `GET /weekly-summary` — tổng hợp dữ liệu tuần, gọi LLM 1 lần duy nhất cho cả tuần thay vì mỗi ngày
+**Trạng thái hiện tại (`worker/`, chưa deploy):** hai endpoint đã có, `/sync` thì chưa — ghép nó vào bây giờ là dựng hạ tầng đồng bộ trước khi có ai cần đồng bộ.
+
+- `POST /v1/classify` và `POST /v1/summarize` — **đã có.** Thân yêu cầu và phản hồi phản chiếu `LlmRequest` / `LlmResponse` của client field-cho-field, tức là worker nhận một `LlmTask` chứ không nhận tên model, đúng quyết định 1 ở mục 3.1. Worker *là* một nhà cung cấp theo nghĩa đó, nên phía Android chỉ cần thêm một `LlmClient` mỏng chứ không phải một đường đi thứ hai xuyên qua domain. Đổi lại, worker **không biết gì** về framework loop: prompt, schema và cách parse đều ở client, nên đổi framework không cần deploy lại và một worker mới không thể làm sai lệch phân loại của một bản app cũ.
+- `POST /sync` — **chưa có.** Chỉ cần nếu bật multi-device.
+- Tổng hợp theo tuần đi qua `/v1/summarize` chứ không phải một endpoint riêng: chọn model theo `LlmTask` là đủ để tách hai tầng giá, còn cửa sổ thời gian nào thì client mới biết (`ReviewCadence`).
+
+**Status code là hợp đồng với `isTerminal`, không phải trang trí.** Client map status sang `LlmException`, và `isTerminal` quyết định `Result.failure()` hay `Result.retry()` — nên chọn sai status ở worker không tạo ra một lỗi nhìn thấy được, nó tạo ra một entry nằm im ở hàng chờ mãi mãi. Hai hệ quả có test khoá lại: hết hạn mức trả **429 chứ tuyệt đối không phải 402** (hạn mức reset lúc nửa đêm, 402 sẽ khiến client bỏ cuộc vĩnh viễn), và **401/402 của upstream không truyền thẳng xuống** mà thành 503 — tài khoản OpenRouter của ta hết tiền là sự cố vận hành sửa trong mười phút, không phải lý do để người dùng mất phân loại vĩnh viễn.
 
 **Vì sao TypeScript ở đây hợp lý:** đây là proxy mỏng — nhận request, gọi Claude API, format lại JSON trả về. Không có logic tính toán nặng, không cần hiệu năng CPU cao. TypeScript là ngôn ngữ native của Workers runtime — không qua bước biên dịch WASM như Rust/Go, nên vòng lặp phát triển (code → deploy → test) nhanh hơn, và không phải lo về giới hạn binding của workers-rs hay TinyGo.
 
-**Auth đơn giản cho open-source:** mỗi install tự sinh API key ở lần chạy đầu (lưu trong KV dưới dạng device-id → quota). Không cần OAuth phức tạp cho v1. Dùng Cloudflare Rate Limiting rule hoặc tự kiểm tra quota trong KV trước khi gọi Claude — chặn abuse mà không cần hạ tầng riêng.
+**Auth đơn giản cho open-source:** mỗi install tự sinh một device id ở lần chạy đầu, gửi qua `X-Device-Id`; KV giữ `device-id → số lượt trong ngày`. Không cần OAuth cho v1 — bắt đăng ký sẽ dựng lại đúng cái cửa mà proxy sinh ra để dỡ bỏ (Đ1, `product.md`).
+
+Nhưng phải nói thẳng giới hạn, vì đọc nhầm nó là "đã chống abuse xong" thì rất tốn: **device id do client tự sinh và tự gửi nên giả mạo được bằng một dòng curl.** Hạn mức theo thiết bị là *ma sát*, chỉ chặn một bản app hỏng gọi vòng lặp vô tận. Thứ thật sự bảo vệ ví là **trần chi tiêu ngày cho toàn hệ thống**, cộng dồn từ chi phí THẬT OpenRouter báo về (`usage.cost`) chứ không phải ước lượng từ bảng giá. Hệ quả: đổi sang một upstream không báo giá sẽ làm trần đó ngừng hoạt động trong im lặng — cùng nguyên tắc với sổ `llm_calls` phía client, `costUsd` null nghĩa là "không đo được", không phải "miễn phí". Bộ đếm KV cũng không nguyên tử (KV không có increment), nên hạn mức thực tế hơi rộng hơn con số cấu hình; đổi sang Durable Object là cái giá không đáng cho một hàng rào vốn đã giả mạo được.
 
 ### 3.3 Chiến lược tối ưu chi phí LLM (phần quan trọng nhất)
 
