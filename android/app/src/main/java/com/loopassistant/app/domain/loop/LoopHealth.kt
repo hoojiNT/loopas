@@ -18,6 +18,8 @@ data class LoopHealth(
     /** Số entry gần nhất liên tiếp bị xếp ở [InterventionLevel.EXECUTION] */
     val consecutiveExecutionCount: Int,
     val trend: LoopTrend,
+    /** Tiêu chí nào hỏng kinh niên — thứ biến "loop này có vấn đề" thành "sửa ở đâu" */
+    val criteriaFailure: CriteriaFailureProfile,
 ) {
     val classifiedCount: Int get() = growthCount + decayCount + maintenanceCount
 
@@ -62,6 +64,7 @@ data class LoopHealth(
                 dominantInterventionLevel = dominantInterventionLevel(classifications),
                 consecutiveExecutionCount = consecutiveExecutionCount(chronological),
                 trend = trend(classifications),
+                criteriaFailure = CriteriaFailureProfile.from(classifications),
             )
         }
 

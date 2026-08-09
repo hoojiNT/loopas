@@ -1,7 +1,11 @@
 package com.loopassistant.app.ui.settings
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.loopassistant.app.data.export.ImportSummary
+import com.loopassistant.app.data.export.LoopDataExporter
+import com.loopassistant.app.data.export.LoopDataImporter
 import com.loopassistant.app.data.llm.LlmClientRouter
 import com.loopassistant.app.data.llm.LlmConfig
 import com.loopassistant.app.data.llm.LlmProvider
@@ -12,6 +16,7 @@ import com.loopassistant.app.data.llm.toLlmException
 import com.loopassistant.app.data.local.LlmSpendByModel
 import com.loopassistant.app.data.local.LlmSpendTotal
 import com.loopassistant.app.data.repository.LlmCallLedger
+import com.loopassistant.app.data.settings.CapturePreferences
 import com.loopassistant.app.data.settings.LlmSettingsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,6 +40,20 @@ sealed interface ConnectionTest {
     data class Failure(val message: String) : ConnectionTest
 }
 
+sealed interface ExportState {
+    data object Idle : ExportState
+    data object Running : ExportState
+    data class Done(val entryCount: Int) : ExportState
+    data class Failure(val message: String) : ExportState
+}
+
+sealed interface ImportState {
+    data object Idle : ImportState
+    data object Running : ImportState
+    data class Done(val summary: ImportSummary) : ImportState
+    data class Failure(val message: String) : ImportState
+}
+
 /** Số dư nhà cung cấp công nhận, đối chiếu với sổ `llm_calls` vốn chỉ là cận dưới */
 sealed interface CreditBalance {
     data object Idle : CreditBalance
@@ -51,6 +70,9 @@ data class SettingsUiState(
     val spend: LlmSpendTotal = LlmSpendTotal(0, null, 0, 0, 0),
     val spendByModel: List<LlmSpendByModel> = emptyList(),
     val creditBalance: CreditBalance = CreditBalance.Idle,
+    val bubbleEnabled: Boolean = false,
+    val export: ExportState = ExportState.Idle,
+    val import: ImportState = ImportState.Idle,
 )
 
 @HiltViewModel
@@ -59,7 +81,47 @@ class SettingsViewModel @Inject constructor(
     private val router: LlmClientRouter,
     private val ledger: LlmCallLedger,
     private val openRouterApi: OpenRouterHttpApi,
+    private val capturePreferences: CapturePreferences,
+    private val exporter: LoopDataExporter,
+    private val importer: LoopDataImporter,
 ) : ViewModel() {
+
+    /**
+     * Thay thế toàn bộ dữ liệu hiện có. Màn hình phải xác nhận trước khi gọi —
+     * ViewModel không phải chỗ chặn thao tác phá huỷ, nhưng nó là chỗ duy nhất
+     * biết thao tác đã xong hay chưa.
+     */
+    fun importFrom(uri: Uri) {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(import = ImportState.Running)
+            val result = importer.readFrom(uri)
+            _uiState.value = _uiState.value.copy(
+                import = result.fold(
+                    onSuccess = { ImportState.Done(it) },
+                    onFailure = { ImportState.Failure(it.message ?: "Không đọc được file.") },
+                ),
+            )
+        }
+    }
+
+    fun suggestedExportFileName(): String = exporter.suggestedFileName()
+
+    /**
+     * Uri do trình chọn file của hệ thống trả về — app không tự chọn chỗ lưu,
+     * nên không cần quyền ghi bộ nhớ ngoài nào.
+     */
+    fun exportTo(uri: Uri) {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(export = ExportState.Running)
+            val result = exporter.writeTo(uri)
+            _uiState.value = _uiState.value.copy(
+                export = result.fold(
+                    onSuccess = { ExportState.Done(it) },
+                    onFailure = { ExportState.Failure(it.message ?: "Không ghi được file.") },
+                ),
+            )
+        }
+    }
 
     private val _uiState = MutableStateFlow(SettingsUiState())
     val uiState: StateFlow<SettingsUiState> = _uiState
@@ -75,6 +137,21 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             ledger.byModel.collect { rows -> _uiState.value = _uiState.value.copy(spendByModel = rows) }
         }
+        viewModelScope.launch {
+            capturePreferences.bubbleEnabled.collect { enabled ->
+                _uiState.value = _uiState.value.copy(bubbleEnabled = enabled)
+            }
+        }
+    }
+
+    /**
+     * Chỉ ghi lựa chọn; việc bật/tắt service do màn hình làm vì nó cần Context
+     * và phải chạy khi app còn ở tiền cảnh. Ghi ở đây để lựa chọn sống sót qua
+     * lần khởi động sau — quyền vẽ đè có thể bị thu hồi, nhưng ý định của người
+     * dùng thì không nên bị quên theo.
+     */
+    fun setBubbleEnabled(enabled: Boolean) {
+        viewModelScope.launch { capturePreferences.setBubbleEnabled(enabled) }
     }
 
     /**

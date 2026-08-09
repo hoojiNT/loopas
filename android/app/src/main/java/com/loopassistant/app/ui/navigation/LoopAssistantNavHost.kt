@@ -7,6 +7,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.loopassistant.app.ui.dashboard.DashboardScreen
+import com.loopassistant.app.ui.history.HistoryScreen
 import com.loopassistant.app.ui.loop.LoopDetailScreen
 import com.loopassistant.app.ui.review.ReviewScreen
 import com.loopassistant.app.ui.settings.SettingsScreen
@@ -19,6 +20,7 @@ fun LoopAssistantNavHost() {
             DashboardScreen(
                 onOpenSettings = { navController.navigate(LoopAssistantDestinations.SETTINGS) },
                 onOpenReviews = { navController.navigate(LoopAssistantDestinations.REVIEWS) },
+                onOpenHistory = { navController.navigate(LoopAssistantDestinations.HISTORY) },
                 onOpenLoop = { loopId ->
                     navController.navigate(LoopAssistantDestinations.loopDetail(loopId))
                 },
@@ -29,6 +31,9 @@ fun LoopAssistantNavHost() {
         }
         composable(LoopAssistantDestinations.REVIEWS) {
             ReviewScreen(onBack = { navController.popBackStack() })
+        }
+        composable(LoopAssistantDestinations.HISTORY) {
+            HistoryScreen(onBack = { navController.popBackStack() })
         }
         composable(
             route = LoopAssistantDestinations.LOOP_DETAIL,

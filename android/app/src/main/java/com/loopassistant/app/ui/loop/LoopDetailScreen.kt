@@ -1,9 +1,13 @@
 package com.loopassistant.app.ui.loop
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -18,6 +22,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -31,9 +36,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.loopassistant.app.domain.loop.Loop
 import com.loopassistant.app.domain.loop.LoopEntry
 import com.loopassistant.app.ui.entry.EntryTriageSheet
 import com.loopassistant.app.ui.entry.LoopEntryCard
@@ -48,10 +55,18 @@ fun LoopDetailScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     var showMenu by remember { mutableStateOf(false) }
     var showRenameDialog by remember { mutableStateOf(false) }
+    var showMergeDialog by remember { mutableStateOf(false) }
     var triageEntry by remember { mutableStateOf<LoopEntry?>(null) }
 
     LaunchedEffect(uiState.error) {
         uiState.error?.let { snackbarHostState.showSnackbar(it) }
+    }
+
+    LaunchedEffect(uiState.message) {
+        uiState.message?.let {
+            snackbarHostState.showSnackbar(it)
+            viewModel.messageShown()
+        }
     }
 
     val loop = uiState.loop
@@ -85,6 +100,14 @@ fun LoopDetailScreen(
                                 onClick = {
                                     showMenu = false
                                     viewModel.setArchived(loop.isActive)
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Gộp vào vòng lặp khác") },
+                                enabled = uiState.mergeCandidates.isNotEmpty(),
+                                onClick = {
+                                    showMenu = false
+                                    showMergeDialog = true
                                 },
                             )
                         }
@@ -147,6 +170,96 @@ fun LoopDetailScreen(
             },
         )
     }
+
+    if (showMergeDialog && loop != null) {
+        MergeLoopDialog(
+            sourceLabel = loop.label,
+            entryCount = uiState.entries.size,
+            candidates = uiState.mergeCandidates,
+            onDismiss = { showMergeDialog = false },
+            onConfirm = { targetId ->
+                showMergeDialog = false
+                viewModel.mergeInto(targetId, onMerged = onBack)
+            },
+        )
+    }
+}
+
+/**
+ * Chọn loop đích để gộp vào.
+ *
+ * Nói rõ hai điều trước khi làm, vì thao tác này **xoá** loop hiện tại và không
+ * hoàn tác được: bao nhiêu ghi nhận sẽ chuyển đi, và loop nào biến mất. Người
+ * dùng tới đây chính vì đang có hai loop trùng, tức là đang lẫn lộn — hộp thoại
+ * phải nêu tên cả hai chứ không chỉ hỏi "chắc chưa?".
+ */
+@Composable
+private fun MergeLoopDialog(
+    sourceLabel: String,
+    entryCount: Int,
+    candidates: List<Loop>,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+) {
+    var selectedId by remember { mutableStateOf<String?>(null) }
+    val selected = candidates.firstOrNull { it.id == selectedId }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Gộp \"$sourceLabel\" vào") },
+        text = {
+            Column {
+                Text(
+                    "$entryCount ghi nhận sẽ chuyển sang vòng lặp bạn chọn, " +
+                        "và \"$sourceLabel\" bị xoá. Không hoàn tác được.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                // Chặn trần chiều cao: danh sách loop có thể dài, mà nút "Gộp"
+                // bị đẩy khỏi màn hình thì hộp thoại thành ngõ cụt.
+                LazyColumn(
+                    modifier = Modifier
+                        .padding(top = 12.dp)
+                        .heightIn(max = 280.dp),
+                ) {
+                    items(candidates, key = { it.id }) { candidate ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { selectedId = candidate.id }
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(
+                                selected = candidate.id == selectedId,
+                                onClick = { selectedId = candidate.id },
+                            )
+                            Text(
+                                // Nói rõ loop đích đang lưu trữ: gộp vào một
+                                // loop đã dừng thì entry mới cũng không được
+                                // gom vào đó nữa.
+                                if (candidate.isActive) {
+                                    candidate.label
+                                } else {
+                                    "${candidate.label} (đã lưu trữ)"
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { selected?.let { onConfirm(it.id) } },
+                enabled = selected != null,
+            ) {
+                Text("Gộp")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Huỷ") }
+        },
+    )
 }
 
 @Composable

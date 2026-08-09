@@ -28,7 +28,13 @@ class LoopEntryRepositoryImpl @Inject constructor(
     override fun observeEntriesForLoop(loopId: String): Flow<List<LoopEntry>> =
         dao.observeByLoopId(loopId).map { entities -> entities.map { it.toDomain() } }
 
+    override fun searchEntries(query: String): Flow<List<LoopEntry>> =
+        dao.search(query.trim()).map { entities -> entities.map { it.toDomain() } }
+
     override suspend fun getEntry(entryId: String): LoopEntry? = dao.getById(entryId)?.toDomain()
+
+    override suspend fun oldestEntryAt(): Instant? =
+        dao.oldestCreatedAtMillis()?.let(Instant::ofEpochMilli)
 
     override suspend fun getEntriesBetween(from: Instant, to: Instant): List<LoopEntry> =
         dao.getCreatedBetween(from.toEpochMilli(), to.toEpochMilli()).map { it.toDomain() }

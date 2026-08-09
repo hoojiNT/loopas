@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -51,6 +52,7 @@ import com.loopassistant.app.ui.loop.healthHeadline
 fun DashboardScreen(
     onOpenSettings: () -> Unit,
     onOpenReviews: () -> Unit,
+    onOpenHistory: () -> Unit,
     onOpenLoop: (String) -> Unit,
     viewModel: DashboardViewModel = hiltViewModel(),
 ) {
@@ -75,6 +77,9 @@ fun DashboardScreen(
             TopAppBar(
                 title = { Text("Loop Assistant") },
                 actions = {
+                    IconButton(onClick = onOpenHistory) {
+                        Icon(Icons.Filled.Search, contentDescription = "Lịch sử ghi nhận")
+                    }
                     IconButton(onClick = onOpenReviews) {
                         Icon(Icons.Filled.DateRange, contentDescription = "Nhịp review")
                     }

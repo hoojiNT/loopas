@@ -20,11 +20,45 @@ interface LoopEntryDao {
     @Query("SELECT * FROM loop_entries ORDER BY createdAt DESC LIMIT 1")
     suspend fun getMostRecent(): LoopEntryEntity?
 
+    @Query("SELECT MIN(createdAt) FROM loop_entries")
+    suspend fun oldestCreatedAtMillis(): Long?
+
+    @Query("DELETE FROM loop_entries")
+    suspend fun deleteAll()
+
+    /** Ảnh chụp một lần cho bản xuất dữ liệu — [getAll] là Flow, không dừng lại */
+    @Query("SELECT * FROM loop_entries ORDER BY createdAt ASC")
+    suspend fun getAllOnce(): List<LoopEntryEntity>
+
     @Query("SELECT * FROM loop_entries WHERE loopId = :loopId ORDER BY createdAt DESC")
     fun observeByLoopId(loopId: String): Flow<List<LoopEntryEntity>>
 
+    /**
+     * Tìm trong transcript và trong bản tóm tắt của model.
+     *
+     * Cố tình dùng `LIKE` chứ không phải FTS: FTS đòi bump version DB, một
+     * migration viết tay và cập nhật `MigrationTest` — cái giá đó chỉ đáng khi
+     * có người dùng thật chạm trần, mà ở quy mô cá nhân (vài nghìn entry) thì
+     * `LIKE` chạy dưới một khung hình. `COLLATE NOCASE` của SQLite chỉ áp cho
+     * ASCII nên chữ có dấu vẫn phân biệt hoa/thường; nơi gọi hạ chữ trước khi
+     * truyền vào là không đủ, nên đây là giới hạn đã biết chứ không phải lỗi ẩn.
+     */
+    @Query(
+        """
+        SELECT * FROM loop_entries
+        WHERE rawTranscript LIKE '%' || :query || '%'
+           OR summary LIKE '%' || :query || '%'
+        ORDER BY createdAt DESC
+        """,
+    )
+    fun search(query: String): Flow<List<LoopEntryEntity>>
+
     @Query("UPDATE loop_entries SET loopId = :loopId WHERE id = :entryId")
     suspend fun updateLoopId(entryId: String, loopId: String?)
+
+    /** @return số entry đã chuyển, để nơi gọi nói được một câu cụ thể sau khi gộp */
+    @Query("UPDATE loop_entries SET loopId = :targetId WHERE loopId = :sourceId")
+    suspend fun moveEntries(sourceId: String, targetId: String): Int
 
     /**
      * Trả entry về trạng thái chưa phân loại. `source = NULL` là thứ quyết định

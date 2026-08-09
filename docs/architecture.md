@@ -48,7 +48,7 @@
 | Thành phần | Công nghệ | Lý do |
 |---|---|---|
 | UI | Kotlin + Jetpack Compose | Chuẩn hiện đại, dễ tìm contributor cho open-source |
-| Trigger gesture | AccessibilityService + overlay window | Không cần role Assistant hệ thống, đơn giản hơn nhiều |
+| Trigger gesture | Overlay window (`SYSTEM_ALERT_WINDOW`) do một foreground service `specialUse` giữ sống | Không cần role Assistant hệ thống. Trước đây bong bóng treo vào một `AccessibilityService` có `onAccessibilityEvent` rỗng — dùng API trợ năng cho việc không phải trợ năng là lý do bị gỡ khỏi Google Play, và nó bắt người dùng qua màn hình Cài đặt → Trợ năng để đổi lấy một service không xử lý sự kiện nào. Cái giá thay thế là một notification thường trực, thứ mô tả đúng những gì app đang làm |
 | Ghi âm + STT | `SpeechRecognizer` (Android built-in) | Miễn phí, on-device, không tốn API call |
 | Local DB | Room (SQLite) | Nguồn sự thật chính, hoạt động offline hoàn toàn |
 | Background sync | WorkManager | Đẩy dữ liệu lên cloud khi có mạng, không chặn UI |
@@ -190,7 +190,7 @@ loop-assistant/
 ├── android/                          # Kotlin + Compose client
 │   ├── app/src/main/java/.../
 │   │   ├── ui/                       # Compose screens (dashboard, settings)
-│   │   ├── service/                  # AccessibilityService, overlay bubble
+│   │   ├── service/                  # BubbleService (foreground), overlay bubble
 │   │   ├── domain/                   # Logic thuần Kotlin, KHÔNG phụ thuộc Android
 │   │   │   └── loop/                 # LoopType, InterventionLevel, classify rules
 │   │   ├── data/

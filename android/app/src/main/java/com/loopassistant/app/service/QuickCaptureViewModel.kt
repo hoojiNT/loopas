@@ -10,7 +10,12 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 sealed interface QuickCaptureUiState {
-    data object Listening : QuickCaptureUiState
+    /**
+     * @param partial những gì engine nghe được cho tới lúc này. Hiện nó ra là
+     *   cách duy nhất để người dùng phân biệt "máy đang nghe" với "máy đứng
+     *   hình" — không có phản hồi nào khác trong lúc nói.
+     */
+    data class Listening(val partial: String = "") : QuickCaptureUiState
     data object Saving : QuickCaptureUiState
 
     /**
@@ -26,8 +31,18 @@ class QuickCaptureViewModel @Inject constructor(
     private val loopEntryRepository: LoopEntryRepository,
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow<QuickCaptureUiState>(QuickCaptureUiState.Listening)
+    private val _uiState = MutableStateFlow<QuickCaptureUiState>(QuickCaptureUiState.Listening())
     val uiState: StateFlow<QuickCaptureUiState> = _uiState
+
+    /**
+     * Bỏ qua nếu đã rời trạng thái nghe: kết quả tạm thời cuối cùng có thể tới
+     * sau [submit] và sẽ kéo màn hình ngược về "đang nghe".
+     */
+    fun onPartialTranscript(text: String) {
+        if (_uiState.value is QuickCaptureUiState.Listening) {
+            _uiState.value = QuickCaptureUiState.Listening(text)
+        }
+    }
 
     fun submit(transcript: String) {
         viewModelScope.launch {

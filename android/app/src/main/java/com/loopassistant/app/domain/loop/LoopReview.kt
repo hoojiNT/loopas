@@ -34,4 +34,7 @@ interface LoopReviewRepository {
     fun observeReviews(): Flow<List<LoopReview>>
 
     suspend fun save(review: LoopReview)
+
+    /** Lần chạy gần nhất của một cadence, null nếu chưa từng chạy */
+    suspend fun latest(cadence: ReviewCadence): LoopReview?
 }

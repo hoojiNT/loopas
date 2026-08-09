@@ -148,6 +148,8 @@ class ObserveLoopOverviewTest {
         override fun observeLoops(status: LoopStatus): Flow<List<Loop>> =
             flowOf(loops.filter { it.status == status })
 
+        override fun observeAllLoops(): Flow<List<Loop>> = flowOf(loops)
+
         override fun observeById(loopId: String): Flow<Loop?> =
             flowOf(loops.firstOrNull { it.id == loopId })
 
@@ -160,6 +162,8 @@ class ObserveLoopOverviewTest {
         override suspend fun rename(loopId: String, label: String) = error("not used")
 
         override suspend fun setStatus(loopId: String, status: LoopStatus) = error("not used")
+
+        override suspend fun merge(sourceId: String, targetId: String): Int = error("not used")
     }
 
     private class FakeLoopEntryRepository(private val entries: List<LoopEntry>) : LoopEntryRepository {
@@ -168,7 +172,12 @@ class ObserveLoopOverviewTest {
         override fun observeEntriesForLoop(loopId: String): Flow<List<LoopEntry>> =
             flowOf(entries.filter { it.loopId == loopId })
 
+        override fun searchEntries(query: String): Flow<List<LoopEntry>> =
+            flowOf(entries.filter { it.rawTranscript.contains(query, ignoreCase = true) })
+
         override suspend fun getEntry(entryId: String): LoopEntry? = entries.firstOrNull { it.id == entryId }
+
+        override suspend fun oldestEntryAt(): Instant? = entries.minOfOrNull { it.createdAt }
 
         override suspend fun getEntriesBetween(from: Instant, to: Instant): List<LoopEntry> =
             entries.filter { it.createdAt >= from && it.createdAt < to }

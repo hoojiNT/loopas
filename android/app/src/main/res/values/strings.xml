@@ -2,5 +2,8 @@
 <resources>
     <string name="app_name">Loop Assistant</string>
     <string name="overlay_bubble_description">Ghi nhận vòng lặp bằng giọng nói</string>
-    <string name="accessibility_service_description">Hiện một bong bóng nổi để chạm vào là ghi nhận vòng lặp bằng giọng nói ngay.</string>
+    <string name="bubble_channel_name">Bong bóng ghi nhận</string>
+    <string name="bubble_channel_description">Notification thường trực để giữ bong bóng nổi sống khi bạn đang ở ứng dụng khác</string>
+    <string name="bubble_notification_title">Bong bóng ghi nhận đang bật</string>
+    <string name="bubble_notification_body">Chạm vào bong bóng để nói một lần ghi nhận</string>
 </resources>
