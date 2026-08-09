@@ -15,6 +15,7 @@ import androidx.work.workDataOf
 import com.loopassistant.app.data.llm.LlmException
 import com.loopassistant.app.data.llm.isTerminal
 import com.loopassistant.app.domain.loop.ClassificationOutcome
+import com.loopassistant.app.domain.loop.ConflictingLabelPolicy
 import com.loopassistant.app.domain.loop.InventedIdPolicy
 import com.loopassistant.app.domain.loop.Loop
 import com.loopassistant.app.domain.loop.LoopClassifierRepository
@@ -22,6 +23,7 @@ import com.loopassistant.app.domain.loop.LoopEntryRepository
 import com.loopassistant.app.domain.loop.LoopReference
 import com.loopassistant.app.domain.loop.LoopRepository
 import com.loopassistant.app.domain.loop.resolveLoopReference
+import com.loopassistant.app.domain.loop.underLabelPolicy
 import com.loopassistant.app.domain.loop.underPolicy
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
@@ -127,15 +129,18 @@ class ClassifyWorker @AssistedInject constructor(
     ): Loop? = when (
         val reference = resolveLoopReference(outcome.matchedLoopId, outcome.loopLabel, activeLoops)
             .underPolicy(InventedIdPolicy.SHIPPED, activeLoops.size)
+            .underLabelPolicy(ConflictingLabelPolicy.SHIPPED)
     ) {
         is LoopReference.Matched -> reference.loop
         // Tra toàn bộ DB chứ không riêng activeLoops: một loop đã archive vẫn giữ
         // chỗ nhãn của nó, tạo trùng lên trên là sinh ra hai loop cùng tên.
         is LoopReference.ByLabel -> loopRepository.findOrCreateByLabel(reference.label)
-        // `underPolicy` đã biến ca này thành một trong ba ca trên; nhánh này còn
-        // lại để việc thêm chính sách mới là lỗi biên dịch chứ không phải một ca
-        // rơi vào `else` không ai để ý.
+        // Hai `under*` ở trên đã biến hai ca này thành một trong ba ca kia; hai
+        // nhánh này còn lại để việc thêm chính sách mới là lỗi biên dịch chứ không
+        // phải một ca rơi vào `else` không ai để ý.
         is LoopReference.AfterInventedId -> error("underPolicy phải giải quyết xong ca bịa id")
+        is LoopReference.MatchedButLabelDiffers ->
+            error("underLabelPolicy phải giải quyết xong ca nhãn lệch")
         LoopReference.None -> null
     }
 }

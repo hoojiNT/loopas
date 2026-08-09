@@ -1242,10 +1242,34 @@ Cũng ghi luôn chỗ mong manh còn lại: `gitSha()` gộp stderr vào stdout 
    lần viết lại `hasFeedbackSignal` đều đổi một fixture lấy một fixture, nên lần thứ
    tư phải đổi *trục* chứ không đổi câu chữ. Và trước khi sửa: viết ra **cả hai**
    fixture đang đòi gì, cạnh nhau, trong `loop-framework.md`.
-2. **Đo cái mà tín hiệu nhãn lệch sẽ LÀM**, không chỉ đo tín hiệu. Thêm một
-   `InventedIdPolicy`-tương-đương cho ca "id thật nhưng nhãn lệch" rồi chấm nó như
-   run 6 đã chấm ba chính sách kia: cùng bộ response, không tốn thêm lệnh gọi. Đây
-   là việc rẻ nhất trong danh sách và trả lời câu duy nhất còn thiếu.
+2. ~~**Đo cái mà tín hiệu nhãn lệch sẽ LÀM**~~ — **xong, và có số trước cả run 8.**
+   `LoopReference.MatchedButLabelDiffers` + `ConflictingLabelPolicy`
+   (`TRUST_ID` đang ship / `TRUST_LABEL` / `NEW_LOOP`), chấm trong báo cáo ở mục
+   "Nếu đem tín hiệu đó ra DÙNG".
+
+   Hoá ra không phải chờ run 8 mới biết: `calls.jsonl` đã ghi `idLabelAgrees` +
+   `expectedLoopId` + `cluster`, đủ để **chấm lại thẳng trên 1404 dòng của run 7**
+   cho biến thể `NEW_LOOP`, không tốn một xu.
+
+   | Trạng thái hiện tại | Nếu bỏ id khi nhãn lệch | Số ca |
+   |---|---|---|
+   | `WRONG_MATCH` | → **`CORRECT`** | **6** |
+   | `CORRECT` | → `MISSED` | 4 |
+
+   Không phải "đổi lỗi nặng lấy lỗi nhẹ" như tôi đoán: **cả 6 ca khớp nhầm đều có
+   đáp án là loop mới**, nên bỏ id là về đúng đáp án. Còn cả 4 ca báo động nhầm đều
+   một hình dạng — model khớp đúng id rồi viết nhãn **rút gọn** của chính loop đó
+   ("Học online" so với "Khoá học online", "Chạy bộ" so với "Chạy bộ buổi sáng") —
+   nên chúng thành loop trùng, thứ người dùng gộp tay được.
+
+   Theo đúng thứ tự giá trị mà `InventedIdPolicy.NEW_LOOP` đã ghi từ trước, đây là
+   một cái mua rẻ. **Vẫn chưa đổi `SHIPPED`**: đây là dữ liệu *chấm lại*, không
+   phải một lượt chạy dựng riêng để hỏi câu này, và 10 quan sát thì mỏng. Run 8
+   chấm cả ba chính sách trên response mới rồi mới đổi.
+
+   Một chi tiết ghi riêng vì nó là kiểu hỏng thứ tư: một ca `deepseek` viết thẳng
+   chuỗi **`"distractor-30"` vào ô `loopLabel`** — model đổ id vào trường nhãn.
+   Tín hiệu nhãn lệch bắt được ca đó, nhưng nó bắt được vì lý do tình cờ.
 3. **Tách hai nguyên nhân của cảnh báo trùng chính sách** — "ngưỡng nằm ngoài quy
    mô" khác hẳn "không có ca nào để mà khác nhau", và gộp chúng làm một là đúng kiểu
    nhập nhằng mà ba cột lỗi sinh ra để chống.

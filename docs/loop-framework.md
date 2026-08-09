@@ -90,6 +90,22 @@ nguyên byte-for-byte thì prompt caching mới có tác dụng). LLM trả về
 đi, nếu không thì rơi về tra cứu theo nhãn đã chuẩn hoá
 (`Loop.normalizeLabel`), vốn có unique index ở DB chống trùng.
 
+Nhưng id **có thật** mà sai loop thì lớp phòng vệ trên không chạm tới được theo
+đúng cấu tạo: một id có thật không phân biệt được với một id đúng. Đó cũng là kiểu
+hỏng **duy nhất tăng theo độ dài danh sách** (bake-off run 6: 0 → 1 → 5 ở quy mô
+0/12/30; run 7: 1 → 2 → 4). Tín hiệu duy nhất tìm được cho nó là *cục bộ và miễn
+phí*: prompt bắt khớp vào loop có sẵn thì phải **chép nguyên nhãn của loop đó**,
+nên nhãn model tự viết mà lệch nhãn của loop nó vừa chọn là model tự mâu thuẫn —
+`LoopReference.MatchedButLabelDiffers`.
+
+Nhãn lệch **không** đồng nghĩa với sai. Chấm lại 1404 lệnh gọi của run 7: 10 ca
+nhãn lệch, trong đó **6 ca là khớp nhầm thật** (entry lẽ ra phải tạo loop mới, bị
+gắn vào một distractor) và **4 ca là khớp đúng mà nhãn viết rút gọn** ("Học online"
+so với "Khoá học online"). Nên đây là một **đánh đổi** — `ConflictingLabelPolicy` —
+chứ không phải một bug, và trục quyết định là thứ tự giá trị đã ghi ở
+`InventedIdPolicy.NEW_LOOP`: loop trùng thì người dùng gộp tay được, entry gắn nhầm
+thì không có màn hình nào bày ra để mà sửa.
+
 `LoopStatus.ARCHIVED` chính là hiện thực của một can thiệp cấp EXISTENCE —
 trả lời "không" cho câu hỏi "loop này có nên tồn tại nữa không?". Loop đã lưu
 trữ không còn nằm trong danh sách ứng viên khi gom cụm entry mới, nhưng **vẫn
