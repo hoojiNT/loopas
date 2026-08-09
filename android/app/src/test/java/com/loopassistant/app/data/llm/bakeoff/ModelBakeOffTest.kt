@@ -11,10 +11,12 @@ import com.loopassistant.app.data.llm.OpenRouterHttpApi
 import com.loopassistant.app.data.llm.parseClassificationResponse
 import com.loopassistant.app.data.llm.prompt.buildClassifyRequest
 import com.loopassistant.app.domain.loop.ClassificationOutcome
+import com.loopassistant.app.domain.loop.ClassificationSource
 import com.loopassistant.app.domain.loop.GrowthLoopCriteria
 import com.loopassistant.app.domain.loop.InterventionLevel
 import com.loopassistant.app.domain.loop.InventedIdPolicy
 import com.loopassistant.app.domain.loop.Loop
+import com.loopassistant.app.domain.loop.LoopClassification
 import com.loopassistant.app.domain.loop.LoopReference
 import com.loopassistant.app.domain.loop.LoopStatus
 import com.loopassistant.app.domain.loop.LoopType
@@ -299,6 +301,102 @@ class ModelBakeOffTest {
         assertEquals(fixture.activeLoops.size, fixture.loopsAtScale(scale = 0, pool = distractors).size)
     }
 
+    /**
+     * Cũng chạy được không cần key. Tín hiệu "model tự mâu thuẫn" là thứ sẽ được đọc
+     * để quyết có dựng lớp phòng vệ mới hay không, nên ba ca biên của nó — id bịa,
+     * không id, nhãn rỗng — phải là `null` chứ không phải `false`. Đếm nhầm một trong
+     * ba ca đó vào cột "lệch" là thổi phồng đúng con số đang cần đọc chính xác.
+     */
+    @Test
+    fun `tin hieu nhan lech chi noi ve ca co id that va co nhan`() {
+        val sent = listOf(
+            FixtureLoop("loop-gym", "Tập gym buổi sáng").toLoop(),
+            FixtureLoop("loop-mom", "Gọi điện cho mẹ").toLoop(),
+        )
+
+        // Chuẩn hoá nhãn, nên hoa/thường và khoảng trắng thừa không tính là lệch:
+        // model chép đúng tên loop mà bị chấm là mâu thuẫn thì tín hiệu vô dụng.
+        assertEquals(true, signalRow(sent, matchedLoopId = "loop-gym", loopLabel = "  tập   gym buổi sáng ").idLabelAgrees)
+        assertEquals(false, signalRow(sent, matchedLoopId = "loop-gym", loopLabel = "Gọi điện cho mẹ").idLabelAgrees)
+        assertNull(signalRow(sent, matchedLoopId = "loop-khong-co", loopLabel = "Tập gym buổi sáng").idLabelAgrees)
+        assertNull(signalRow(sent, matchedLoopId = null, loopLabel = "Tập gym buổi sáng").idLabelAgrees)
+        assertNull(signalRow(sent, matchedLoopId = "loop-gym", loopLabel = "   ").idLabelAgrees)
+    }
+
+    /**
+     * `null == null` không đủ để gọi là đúng, và run 6b trả giá cho chỗ đó: model trả
+     * null cho một entry ngủ trưa — đúng đáp án — rồi đặt tên nó là "Đọc sách kỹ
+     * thuật", trùng khít một loop có sẵn, nên bước tra nhãn gắn entry vào đó. Bảng
+     * thô khi ấy ghi CORRECT.
+     */
+    @Test
+    fun `noi loop moi ma dat ten mot loop co san khong phai la dung`() {
+        val sent = listOf(
+            FixtureLoop("loop-gym", "Tập gym buổi sáng").toLoop(),
+            FixtureLoop("loop-mom", "Gọi điện cho mẹ").toLoop(),
+        )
+
+        assertEquals(
+            ClusterOutcome.LABEL_COLLISION,
+            signalRow(sent, matchedLoopId = null, loopLabel = "tập gym buổi sáng").clusterOutcome,
+        )
+        assertEquals(
+            ClusterOutcome.CORRECT,
+            signalRow(sent, matchedLoopId = null, loopLabel = "Ngủ trưa").clusterOutcome,
+        )
+        // Nhãn rỗng đi đường `LoopReference.None` — không tra nhãn thì không đụng
+        // được vào loop nào, nên đây vẫn là loop mới thật.
+        assertEquals(
+            ClusterOutcome.CORRECT,
+            signalRow(sent, matchedLoopId = null, loopLabel = "  ").clusterOutcome,
+        )
+        // Khi ĐÁP ÁN là một loop có sẵn thì trả null vẫn là bỏ sót, dù nhãn có trùng
+        // khít — bảng thô chấm thứ model nói, còn việc tra nhãn cứu được ca này là
+        // câu chuyện của bảng "sau khi app xử lý".
+        assertEquals(
+            ClusterOutcome.MISSED,
+            signalRow(sent, matchedLoopId = null, loopLabel = "Tập gym buổi sáng", expectedLoopId = "loop-gym")
+                .clusterOutcome,
+        )
+    }
+
+    private fun signalRow(
+        sent: List<Loop>,
+        matchedLoopId: String?,
+        loopLabel: String,
+        expectedLoopId: String? = null,
+    ): CallRow = CallRow(
+        fixture = BakeOffFixture(
+            id = "signal-probe",
+            transcript = "không đi vào phép kiểm này",
+            expected = ExpectedVerdict(
+                isMaintenance = true,
+                stateRetained = true,
+                hasFeedbackSignal = false,
+                adjustsBasedOnFeedback = false,
+                matchedLoopId = expectedLoopId,
+            ),
+        ),
+        sentLoops = sent,
+        repeat = 1,
+        outcome = Result.success(
+            ClassificationOutcome(
+                classification = LoopClassification(
+                    loopType = LoopType.MAINTENANCE,
+                    interventionLevel = null,
+                    criteria = GrowthLoopCriteria(true, false, false),
+                    summary = "",
+                    classifiedByModel = "probe",
+                    source = ClassificationSource.LLM,
+                ),
+                loopLabel = loopLabel,
+                matchedLoopId = matchedLoopId,
+            ),
+        ),
+        response = null,
+        latencyMs = 0,
+    )
+
     // ---- chấm điểm ----
 
     private fun buildReport(
@@ -399,18 +497,19 @@ class ModelBakeOffTest {
         // mẫu số khác. Bước 4 của prompt (gom entry vào loop đã có) là chỗ duy
         // nhất trong toàn bộ đường phân loại mà model được phép tham chiếu tới
         // dữ liệu có sẵn, và cũng là chỗ nó hay bịa nhất.
-        appendLine("| Model | Khớp đúng | Bỏ sót | Khớp nhầm | **Bịa id** |")
-        appendLine("|---|---|---|---|---|")
+        appendLine("| Model | Khớp đúng | Bỏ sót | Khớp nhầm | **Bịa id** | Nhãn đụng |")
+        appendLine("|---|---|---|---|---|---|")
         results.filter { it.rows.isNotEmpty() }.forEach { result ->
             val cluster = result.rows.mapNotNull { it.clusterOutcome }
             val counts = cluster.groupingBy { it }.eachCount()
             appendLine(
-                "| %s | %s | %d | %d | %d |".format(
+                "| %s | %s | %d | %d | %d | %d |".format(
                     result.model,
                     pct(counts[ClusterOutcome.CORRECT] ?: 0, cluster.size),
                     counts[ClusterOutcome.MISSED] ?: 0,
                     counts[ClusterOutcome.WRONG_MATCH] ?: 0,
                     counts[ClusterOutcome.INVENTED] ?: 0,
+                    counts[ClusterOutcome.LABEL_COLLISION] ?: 0,
                 ),
             )
         }
@@ -421,6 +520,14 @@ class ModelBakeOffTest {
                 "lớp phòng vệ đó có cần thật hay không. **Bỏ sót** = trả null trong khi lẽ ra " +
                 "phải khớp, hậu quả là một loop trùng. **Khớp nhầm** = khớp vào loop khác, " +
                 "hậu quả nặng hơn vì làm bẩn `LoopHealth` của cả hai loop.",
+        )
+        appendLine()
+        appendLine(
+            "**Nhãn đụng** = nói \"loop mới\" đúng như đáp án nhưng đặt cho nó nhãn của một " +
+                "loop đang có trong danh sách, nên bước tra nhãn sẽ gắn entry vào loop đó. " +
+                "Tách khỏi **Khớp đúng** từ run 7 — trước đó nó nằm im trong cột ấy, và vì vậy " +
+                "**cột Khớp đúng thô của run ≥7 không so được với run 1–6** dù prompt lẫn nhãn " +
+                "không đổi.",
         )
 
         appendLine()
@@ -464,6 +571,33 @@ class ModelBakeOffTest {
                 "vừa tự sinh thêm khớp nhầm. Ma trận ngay dưới mới là chỗ đọc được cả hai chiều.",
         )
 
+        // Run 6 công bố ba bảng chính sách như ba phép đo, rồi mới phát hiện
+        // `TRUST_LABEL_WHEN_SHORT` trùng khít `TRUST_LABEL` ở lượt quy mô 0 và trùng
+        // khít `NEW_LOOP` ở hai lượt còn lại — ngưỡng `SHORT_LIST_MAX` không nằm giữa
+        // quy mô nào đã chạy. Ba cột giống hệt nhau vẫn trông y như ba con số độc lập,
+        // nên chỗ đó phải do máy nói ra chứ không chờ ai đối chiếu từng ô.
+        val outcomeVectors = InventedIdPolicy.entries.associateWith { policy ->
+            results.flatMap { it.rows }.map { it.appClusterOutcome(policy) }
+        }
+        val collapsed = InventedIdPolicy.entries.flatMapIndexed { index, policy ->
+            InventedIdPolicy.entries.drop(index + 1)
+                .filter { outcomeVectors[policy] == outcomeVectors[it] }
+                .map { policy to it }
+        }
+        appendLine()
+        if (collapsed.isEmpty()) {
+            appendLine("Ba chính sách cho ra kết cục khác nhau trong lượt chạy này.")
+        } else {
+            collapsed.forEach { (a, b) ->
+                appendLine(
+                    "⚠️ `$a` và `$b` cho ra **kết cục giống hệt nhau ở từng lệnh gọi** trong lượt " +
+                        "chạy này: hai cột nhưng một phép đo. Quy mô danh sách đã chọn không rơi " +
+                        "vào khoảng hai chính sách khác nhau — ngưỡng là " +
+                        "`SHORT_LIST_MAX = ${InventedIdPolicy.SHORT_LIST_MAX}`.",
+                )
+            }
+        }
+
         appendLine()
         appendLine("## Ma trận chuyển: thô → sau khi app xử lý")
         appendLine()
@@ -491,10 +625,87 @@ class ModelBakeOffTest {
             appendLine("|---|---|---|")
             transitions.forEach { (transition, count) ->
                 val (raw, after) = transition
-                val emphasise = raw != ClusterOutcome.WRONG_MATCH && after == AppClusterOutcome.WRONG_MATCH
+                // [ClusterOutcome.LABEL_COLLISION] cũng ra WRONG_MATCH, nhưng theo
+                // ĐỊNH NGHĨA: bảng thô đã gọi tên ca đó rồi. In đậm một ô tất yếu là
+                // làm loãng đúng thứ chữ đậm sinh ra để chỉ — ca bảng thô nói không
+                // sao mà người dùng vẫn nhận entry gắn nhầm.
+                val emphasise = after == AppClusterOutcome.WRONG_MATCH &&
+                    raw != ClusterOutcome.WRONG_MATCH &&
+                    raw != ClusterOutcome.LABEL_COLLISION
                 val row = if (emphasise) "| **%s** | **%s** | **%d** |" else "| %s | %s | %d |"
                 appendLine(row.format(raw, after, count))
             }
+        }
+
+        appendLine()
+        appendLine("## Nhãn có tố giác được id sai không")
+        appendLine()
+        // Bảng này hỏi về đúng khoảng mà mọi lớp phòng vệ hiện có đều mù: id CÓ THẬT
+        // nhưng sai loop. `resolveLoopReference` không thể chạm tới nó theo cấu tạo —
+        // một id thật không phân biệt được với một id đúng — và nó lại là kiểu hỏng
+        // duy nhất tăng theo quy mô danh sách (0 → 1 → 5 ở run 6).
+        appendLine(
+            "Chỉ tính lệnh gọi trả về một id **có thật**. Prompt bắt khớp vào loop có sẵn " +
+                "thì phải chép nguyên nhãn của loop đó, nên **nhãn lệch = model tự mâu thuẫn** — " +
+                "một tín hiệu cục bộ, không cần gọi thêm và không cần biết đáp án. Cột cuối là " +
+                "chỗ nó có ích; cột \"lệch → đúng\" là giá phải trả nếu đem tín hiệu này ra dùng.",
+        )
+        appendLine()
+        appendLine("| Model | Nhãn khớp → đúng | Nhãn khớp → nhầm | Nhãn lệch → đúng | **Nhãn lệch → nhầm** |")
+        appendLine("|---|---|---|---|---|")
+
+        // (nhãn có khớp id không) → (kết cục thô có đúng không). Lệnh gọi hỏng, không
+        // id, id bịa và nhãn rỗng đều rơi ra ngoài — xem [CallRow.idLabelAgrees].
+        fun List<CallRow>.idLabelSignal(): List<Pair<Boolean, Boolean>> = mapNotNull { row ->
+            val agrees = row.idLabelAgrees ?: return@mapNotNull null
+            val correct = when (row.clusterOutcome) {
+                ClusterOutcome.CORRECT -> true
+                ClusterOutcome.WRONG_MATCH -> false
+                // Id có thật thì chỉ ra được hai kết cục trên; hai cái còn lại đã bị
+                // `idLabelAgrees` loại từ trước.
+                else -> return@mapNotNull null
+            }
+            agrees to correct
+        }
+
+        val perModelSignal = results.filter { it.rows.isNotEmpty() }
+            .map { it.model to it.rows.idLabelSignal() }
+        perModelSignal.forEach { (model, signal) ->
+            appendLine(
+                "| %s | %d | %d | %d | %d |".format(
+                    model,
+                    signal.count { it.first && it.second },
+                    signal.count { it.first && !it.second },
+                    signal.count { !it.first && it.second },
+                    signal.count { !it.first && !it.second },
+                ),
+            )
+        }
+
+        val allSignal = perModelSignal.flatMap { it.second }
+        appendLine(
+            "| **Tổng** | **%d** | **%d** | **%d** | **%d** |".format(
+                allSignal.count { it.first && it.second },
+                allSignal.count { it.first && !it.second },
+                allSignal.count { !it.first && it.second },
+                allSignal.count { !it.first && !it.second },
+            ),
+        )
+        appendLine()
+        // Con số mỗi model quá nhỏ để đọc riêng (run 6c: 5 ca khớp nhầm trên CẢ bảng),
+        // nên hai câu dưới đây tính trên tổng — và nói thẳng cả hai chiều, vì một tín
+        // hiệu bắt được 5/5 mà báo động nhầm 200 lần thì không dùng được.
+        val wrong = allSignal.count { !it.second }
+        val caught = allSignal.count { !it.first && !it.second }
+        val correct = allSignal.count { it.second }
+        val falseAlarms = allSignal.count { !it.first && it.second }
+        if (wrong == 0) {
+            appendLine("Chưa có ca khớp nhầm nào với id có thật, nên lượt chạy này không nói được gì về tín hiệu.")
+        } else {
+            appendLine(
+                "Bắt được **$caught/$wrong** ca khớp nhầm. Đổi lại báo động nhầm " +
+                    "**$falseAlarms/$correct** ca vốn đã khớp đúng.",
+            )
         }
 
         appendLine()
@@ -610,6 +821,10 @@ class ModelBakeOffTest {
                         criteriaCorrect = row.outcome.getOrNull()?.let { row.criteriaMatches },
                         interventionCorrect = row.outcome.getOrNull()?.let { row.interventionMatches },
                         loopLabel = row.outcome.getOrNull()?.loopLabel,
+                        matchedLoopId = row.rawMatchedLoopId,
+                        matchedLoopLabel = row.pickedLoop?.label,
+                        expectedLoopId = row.fixture.expected.matchedLoopId,
+                        idLabelAgrees = row.idLabelAgrees,
                         cluster = row.clusterOutcome?.name,
                         // `appCluster` giữ nghĩa cũ — kết cục theo chính sách ĐANG
                         // SHIP — để các công thức `jq` đã ghi trong README còn chạy
@@ -879,6 +1094,28 @@ private data class CallLogLine(
      * `appCluster` từ file này — bước tra nhãn chuẩn hoá cần đúng chuỗi đó.
      */
     val loopLabel: String?,
+    /**
+     * Id model trả về, THÔ — chưa qua [InventedIdPolicy] hay bước tra nhãn.
+     *
+     * Thiếu nó thì `cluster` là một chữ đã chấm xong mà không truy ngược được: run 6
+     * phải mở lại từng response bằng tay mới thấy được 5 ca khớp nhầm trỏ vào
+     * distractor nào. Có mặt từ run 7; dòng của run 1–6 không có khoá này.
+     */
+    val matchedLoopId: String?,
+    /**
+     * Nhãn của loop mà [matchedLoopId] trỏ tới **trong danh sách đã gửi** — khác hẳn
+     * [loopLabel] là nhãn model tự viết ra. null khi không có id, id bịa, hoặc lệnh
+     * gọi hỏng.
+     *
+     * Ghi cả nhãn chứ không chỉ id vì `sentLoops` không dựng lại được từ file này:
+     * nó phụ thuộc `fixtures.json` + `distractor-loops.json` tại đúng hash của lượt
+     * chạy đó, mà hai file ấy còn đổi tiếp.
+     */
+    val matchedLoopLabel: String?,
+    /** Đáp án tại thời điểm chạy. `fixturesHash` nói nhãn có đổi không, cột này nói nó là gì. */
+    val expectedLoopId: String?,
+    /** Xem [CallRow.idLabelAgrees] — tín hiệu "model tự mâu thuẫn". */
+    val idLabelAgrees: Boolean?,
     /** CORRECT / MISSED / WRONG_MATCH / INVENTED, null khi lệnh gọi hỏng. */
     val cluster: String?,
     /**
@@ -940,7 +1177,7 @@ data class FixtureLoop(val id: String, val label: String) {
 }
 
 /**
- * Bốn kết cục của bước gom cụm, và chúng KHÔNG cùng mức độ tệ.
+ * Năm kết cục của bước gom cụm, và chúng KHÔNG cùng mức độ tệ.
  *
  * [INVENTED] là cột đáng nhìn nhất: nó đo trực tiếp thứ mà
  * `ClassifyWorker.resolveLoop` sinh ra để chống — một id không nằm trong danh
@@ -950,7 +1187,33 @@ data class FixtureLoop(val id: String, val label: String) {
  * [MISSED] chỉ tạo ra một loop trùng — người dùng gộp tay được. [WRONG_MATCH]
  * tệ hơn: entry bị nhét vào nhầm loop và làm bẩn `LoopHealth` của cả hai.
  */
-private enum class ClusterOutcome { CORRECT, MISSED, WRONG_MATCH, INVENTED }
+private enum class ClusterOutcome {
+    CORRECT,
+    MISSED,
+    WRONG_MATCH,
+    INVENTED,
+
+    /**
+     * Model nói "loop mới" đúng như đáp án, nhưng **đặt cho nó nhãn của một loop
+     * đang có trong danh sách vừa gửi**.
+     *
+     * Tách khỏi [CORRECT] từ run 7 vì gộp vào là chấm quá rộng lượng: id null đúng
+     * thật, nhưng nhãn mới là thứ quyết định entry rơi vào đâu, và bước tra nhãn sẽ
+     * gắn nó vào loop có sẵn đó. Run 6b bắt được ca đầu tiên — `gpt-oss-20b` trả
+     * null cho một entry ngủ trưa rồi gọi nó là "Đọc sách kỹ thuật", trùng khít một
+     * distractor — và bảng thô khi ấy ghi CORRECT.
+     *
+     * Tách khỏi [WRONG_MATCH] vì đó là chuyện khác: [WRONG_MATCH] là model *chọn*
+     * một id sai. Gộp hai cái làm một sẽ xoá mất ô `CORRECT → WRONG_MATCH` của ma
+     * trận chuyển, tức xoá đúng phát hiện đã sinh ra biến thể này.
+     *
+     * Hệ quả phải nhớ khi đọc bảng: cột "Khớp đúng" thô của run ≥7 **không so được**
+     * với run 1–6, vì một phần ca cũ tính là đúng nay tách sang đây. Đây là lần đầu
+     * `gitSha` một mình làm mất tính so sánh mà `promptHash`/`fixturesHash` không hề
+     * đổi.
+     */
+    LABEL_COLLISION,
+}
 
 /**
  * Ba kết cục còn lại SAU khi app xử lý xong. Không có `INVENTED`: [InventedIdPolicy]
@@ -1071,6 +1334,36 @@ private data class CallRow(
 ) {
     val errorClass: ErrorClass? get() = outcome.exceptionOrNull()?.let(::classifyError)
 
+    /** Id model trả về, chưa qua lớp phòng vệ nào. */
+    val rawMatchedLoopId: String? get() = outcome.getOrNull()?.matchedLoopId
+
+    /** Loop mà id đó trỏ tới trong danh sách ĐÃ GỬI; null nếu id bịa hoặc không có id. */
+    val pickedLoop: Loop?
+        get() = rawMatchedLoopId?.let { id -> sentLoops.firstOrNull { it.id == id } }
+
+    /**
+     * Model có tự mâu thuẫn không: id trỏ vào loop A trong khi nhãn nó viết ra là B.
+     *
+     * Prompt dặn rõ là khớp vào loop có sẵn thì phải chép nguyên nhãn của loop đó,
+     * nên lệch nhau là một tín hiệu **cục bộ và miễn phí** — không cần gọi thêm, không
+     * cần biết đáp án. Nó có mặt ở đây để đo, chưa phải để dùng: cả 5 ca khớp nhầm thô
+     * của run 6c đều có hình dạng này, nhưng 5 quan sát đếm tay chưa đủ để dựng một
+     * lớp phòng vệ trên đó — và ca khớp nhầm là ca đang tăng theo quy mô danh sách,
+     * tức cũng là ca `resolveLoopReference` không chạm tới được.
+     *
+     * null = không so được: lệnh gọi hỏng, model không đưa id, id bịa (không có loop
+     * nào để so), hoặc nhãn rỗng. Nhãn rỗng tính là không so được chứ không phải lệch:
+     * nó không khẳng định điều gì để mà mâu thuẫn, và gộp nó vào sẽ thổi phồng đúng
+     * con số đang cần đọc chính xác.
+     */
+    val idLabelAgrees: Boolean?
+        get() {
+            val picked = pickedLoop ?: return null
+            val label = outcome.getOrNull()?.loopLabel?.trim().orEmpty()
+            if (label.isEmpty()) return null
+            return Loop.normalizeLabel(label) == Loop.normalizeLabel(picked.label)
+        }
+
     /** null khi lệnh gọi hỏng — chưa trả lời thì không phải là gom cụm sai. */
     val clusterOutcome: ClusterOutcome?
         get() {
@@ -1079,7 +1372,20 @@ private data class CallRow(
             val expected = fixture.expected.matchedLoopId
             val known = sentLoops.map { it.id }.toSet()
             return when {
-                actual == null -> if (expected == null) ClusterOutcome.CORRECT else ClusterOutcome.MISSED
+                actual == null && expected != null -> ClusterOutcome.MISSED
+                // Không id và đáp án cũng là "loop mới" — nhưng chưa chấm đúng vội:
+                // nhãn model đặt mới là thứ quyết định entry rơi vào đâu, và một nhãn
+                // trùng khít loop có sẵn sẽ kéo entry vào đúng loop đó.
+                actual == null -> {
+                    // Nhãn rỗng đi đường `LoopReference.None`, không tra nhãn, nên
+                    // không đụng được vào loop nào — đó vẫn là loop mới thật.
+                    val label = answered.loopLabel.trim()
+                    if (label.isNotEmpty() && sentLoops.findByNormalizedLabel(label) != null) {
+                        ClusterOutcome.LABEL_COLLISION
+                    } else {
+                        ClusterOutcome.CORRECT
+                    }
+                }
                 // Kiểm id có thật TRƯỚC khi so với đáp án: một id bịa trùng tình cờ
                 // với đáp án vẫn là bịa, và fixture nào cũng đảm bảo đáp án nằm
                 // trong activeLoops nên nhánh này không thể nuốt mất ca đúng.

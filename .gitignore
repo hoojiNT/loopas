@@ -4,6 +4,12 @@ local.properties
 # Build outputs
 **/build/
 .gradle/
+# Kotlin dựng thư mục này lúc build rồi xoá đi lúc xong, nên nó chỉ tồn tại đúng
+# trong khoảng `RunIdentity.gitSha()` của bake-off chạy `git status --porcelain`.
+# Hậu quả: mọi báo cáo run 7 đều mang cờ `-dirty` trong khi cây nguồn sạch, và cờ
+# đó vốn có nghĩa "kết quả này không lặp lại được". Đo được bằng cách poll
+# `git status` suốt một lượt build: trạng thái bẩn duy nhất từng thấy là `.kotlin/`.
+.kotlin/
 
 # IDE
 .idea/

@@ -983,23 +983,275 @@ thành false. Tức chỗ mờ chưa được xoá mà bị **dời**: luật hi
 
 ### Việc phải làm, theo thứ tự
 
-1. **Kiểm chéo id với nhãn** — đề xuất từ dữ liệu, chưa kiểm chứng được. Prompt đã
-   dặn rõ: khớp vào loop có sẵn thì phải chép **nguyên nhãn của loop đó**. Ở cả 5
+1. ~~**Kiểm chéo id với nhãn**~~ — **harness đã đo được, chờ run 7 để có số.** Prompt
+   đã dặn rõ: khớp vào loop có sẵn thì phải chép **nguyên nhãn của loop đó**. Ở cả 5
    ca khớp nhầm thô của 6c, model trả id của một distractor nhưng tự đặt nhãn
    ("Gọi điện cho mẹ", "Khám răng định kỳ") **không trùng** nhãn của loop nó vừa
    chọn — tức nó tự mâu thuẫn, và đó là tín hiệu cục bộ, miễn phí, nhắm thẳng vào
-   kiểu hỏng đang tăng theo quy mô. Chưa kiểm được vì `calls.jsonl` **không ghi
-   `matchedLoopId`**; thêm trường đó là việc phải làm trước, và làm rồi thì giả
-   thuyết này kiểm lại được trên dữ liệu đã có mà không tốn một xu.
-2. **Chấm cả `loopLabel` khi id là null.** `null == null → CORRECT` đang bỏ qua
-   nhãn, nên bảng thô gọi ca `cluster-maintenance-with-list` là đúng trong khi
-   người dùng nhận một entry gắn nhầm.
+   kiểu hỏng đang tăng theo quy mô, tức đúng ca `resolveLoopReference` mù theo cấu tạo.
+   `calls.jsonl` giờ ghi `matchedLoopId` + `matchedLoopLabel` + `expectedLoopId` +
+   `idLabelAgrees`, và báo cáo có bảng "Nhãn có tố giác được id sai không" — bảng 2×2
+   giữa *nhãn khớp/lệch* và *kết cục đúng/nhầm*, kèm dòng tổng, vì mỗi model chỉ có
+   vài ca thì đọc riêng từng dòng là đọc nhiễu.
+
+   **Một chỗ trong mục này viết sai và phải sửa lại:** giả thuyết **không** kiểm lại
+   được trên dữ liệu đã có. Dòng của run 1–6 không có `matchedLoopId`, và
+   `sentLoops` cũng không dựng lại được từ file — nó phụ thuộc `fixtures.json` +
+   `distractor-loops.json` tại đúng hash của lượt chạy đó. Con số đầu tiên phải chờ
+   run 7. Đó chính là lý do ghi luôn `matchedLoopLabel` và `expectedLoopId` thay vì
+   chỉ mỗi id: để lần sau không lặp lại đúng chỗ này.
+2. ~~**Chấm cả `loopLabel` khi id là null.**~~ **Xong.** `null == null → CORRECT`
+   đang bỏ qua nhãn, nên bảng thô gọi ca `cluster-maintenance-with-list` là đúng
+   trong khi người dùng nhận một entry gắn nhầm. Giờ ca đó thành kết cục thứ năm,
+   `LABEL_COLLISION`, với cột riêng **"Nhãn đụng"**.
+
+   Tách thành biến thể mới chứ không gộp vào `WRONG_MATCH`, vì hai chuyện khác
+   nhau: `WRONG_MATCH` là model *chọn* một id sai, còn đây là model nói "loop mới"
+   đúng rồi tự đặt cho nó tên của một loop có sẵn. Gộp lại sẽ xoá mất ô
+   `CORRECT → WRONG_MATCH` của ma trận chuyển — tức xoá đúng phát hiện đã sinh ra
+   biến thể này. Cùng lý do đó, ô `LABEL_COLLISION → WRONG_MATCH` **không** in đậm:
+   nó tất yếu theo định nghĩa, mà chữ đậm là để chỉ ca bảng thô nói không sao.
+
+   **Cái giá:** cột "Khớp đúng" thô của run ≥7 **không so được** với run 1–6, vì
+   một phần ca cũ tính là đúng nay tách sang cột mới. Đây là lần đầu `gitSha` một
+   mình làm mất tính so sánh trong khi `promptHash` lẫn `fixturesHash` không hề
+   đổi — hai hash đó canh *câu hỏi* và *đáp án*, không canh **thước đo**.
 3. **Tách luật `hasFeedbackSignal`** thành hai vế: có thông tin quay về hay không,
    và thông tin đó có phải phép đo hay không. Rồi chạy run 7 với `promptHash` mới.
-4. **Đo `TRUST_LABEL_WHEN_SHORT` ở quy mô 3–8**, hoặc bỏ hẳn nó khỏi enum. Giữ một
-   chính sách chưa từng khác biệt với hai chính sách kia là giữ một lựa chọn giả.
-5. `gpt-oss-20b` vẫn bị cắt ở 4096 (1 lần) và vẫn hỏng hình dạng JSON 8 lần ở quy
-   mô 30. Ba lượt chạy liên tiếp cùng một lỗi — đủ để loại.
+4. ~~**Đo `TRUST_LABEL_WHEN_SHORT` ở quy mô 3–8**~~ — **câu này sai, và sai cùng
+   kiểu với dự đoán V.** Ở quy mô 3–8 thì `sentLoopCount <= 8` với **mọi** lệnh
+   gọi, nên chính sách trùng khít `TRUST_LABEL`, y như ở quy mô 0. Nó không "chưa
+   rơi trúng khoảng khác biệt" — **không có quy mô đơn nào rơi trúng cả**: một lượt
+   chạy đệm mọi fixture về cùng một con số, nên chính sách này luôn thu về đúng một
+   trong hai chính sách kia. Ba bảng, hai phép đo, ở mọi lượt chạy đã và sẽ chạy.
+
+   **Vẫn giữ nó**, vì trên máy người dùng thật độ dài danh sách thay đổi theo thời
+   gian, nên đó là một chính sách có thật chứ không phải lựa chọn giả — cái giả là
+   *cách đo*. Hai việc đã làm thay: báo cáo giờ **tự nói ra khi hai chính sách cho
+   kết cục giống hệt nhau ở từng lệnh gọi**, và con số riêng của nó lấy bằng cách
+   **gộp nhiều lượt quy mô khác nhau** trong `calls.jsonl` (`appClusterByPolicy` +
+   `sentLoopCount` đủ để dựng lại), đúng như run 6 đã gộp tay ba lượt để so
+   `TRUST_LABEL` với `NEW_LOOP`.
+5. ~~`gpt-oss-20b`~~ — **đã loại.** Hỏng hình dạng JSON ở cả ba lượt liên tiếp (run
+   4, 5, 6), 8 lần chỉ riêng ở quy mô 30, cộng một lần bị cắt ở trần 4096. Dòng vẫn
+   nằm trong `models.txt` dưới dạng comment kèm lý do, để không ai thêm lại.
+
+## Run 7 — dự đoán, viết trước khi chạy
+
+Cả năm việc của run 6 đã làm xong trước khi chạy, nên run 7 hỏi đúng một câu chính:
+**bản sửa `hasFeedbackSignal` lần hai có trả lại chỗ mà bản sửa lần một siết quá tay
+hay không**, mà không kéo lùi chỗ bản sửa lần một đã được.
+
+Đổi so với run 6:
+
+| | |
+|---|---|
+| Prompt | `hasFeedbackSignal` tách thành **hai vế**: (a) có thông tin quay về không, (b) thông tin đó có phải bằng chứng không → `promptHash` đổi khỏi `91b03453` |
+| Fixture | **không đổi** — `fixturesHash` vẫn `7a60b993` |
+| Distractor | **không đổi** — `distractorsHash` vẫn `aa1e2ff1` |
+| Model | bỏ `gpt-oss-20b` → còn **6** model |
+| Chấm điểm | `LABEL_COLLISION` tách khỏi `CORRECT`; log thêm `matchedLoopId` / `matchedLoopLabel` / `expectedLoopId` / `idLabelAgrees`; bảng "nhãn tố giác id sai"; cảnh báo hai chính sách trùng nhau |
+
+Giữ nguyên fixture **là một lựa chọn**, không phải quên: run 6 chỉ đọc được cái giá
+của bản sửa prompt vì lượt 5a → 6a tình cờ là phép so đúng một biến. Lần này thu xếp
+để nó không còn là tình cờ — chỉ prompt đổi, nên **6a → 7a so được thẳng**, và
+`growth-call-mom` với `cluster-label-case-variant` là hai đầu của cùng một sợi dây.
+
+### Dự đoán
+
+- **Z.** `growth-call-mom` **rời khỏi top-5 fixture khó**. Nó vào top vì bản sửa lần
+  một, nên đây là phép thử trực tiếp. Nếu nó vẫn đứng đó thì vế (a) chưa gỡ được chỗ
+  mờ, và lúc đó vấn đề nằm ở *nhãn của tôi* chứ không ở câu chữ.
+- **AA.** `cluster-label-case-variant` **không quay lại** top-5. Đây là vế ngược:
+  nới cho "thông tin người khác kể" đi qua mà vẫn chặn được "thử áp dụng". Hai dự
+  đoán này phải cùng đúng mới nói được là luật tách đúng chỗ; một đúng một sai nghĩa
+  là tôi vừa dời chỗ mờ lần thứ hai.
+- **AB.** Cột **3 tiêu chí** ở quy mô 0 tăng với `gemini-2.5-flash-lite` và
+  `gpt-5-mini` (91/90 ở 6a), và **không tụt quá 2 điểm** với ba model tầm trung —
+  nhóm đã chịu thiệt ở bản sửa lần một.
+- **AC.** Cột **Nhãn đụng** khác 0 ở quy mô 30 và **bằng hoặc gần 0** ở quy mô 0.
+  Nó đo ca model đặt tên trùng một loop trong danh sách, mà danh sách càng dài thì
+  càng dễ đụng. Nếu nó bằng 0 ở cả ba quy mô thì ca của run 6b là cá biệt, và cột
+  này không đáng giữ.
+- **AD.** Tín hiệu **nhãn lệch** bắt được **quá nửa** số ca khớp nhầm ở quy mô 30,
+  và báo động nhầm **dưới 5%** số ca khớp đúng. Cả 5 ca của 6c đều có hình dạng đó,
+  nhưng 5 quan sát đếm tay là mẫu tự chọn — nếu ở đây tỉ lệ bắt được thấp thì giả
+  thuyết chết, và chết rẻ.
+- **AE.** Cột "Khớp đúng" thô **tụt** so với run 6 ở ít nhất một model mà không model
+  nào thật sự kém đi — đó chỉ là `LABEL_COLLISION` tách ra. Ghi trước để lượt sau
+  không đọc nhầm chính con số mình vừa tạo ra.
+- **AF.** Cảnh báo trùng chính sách **sẽ hiện ở cả ba lượt**: `TRUST_LABEL_WHEN_SHORT`
+  ≡ `TRUST_LABEL` ở quy mô 0, ≡ `NEW_LOOP` ở 12 và 30. Đây là dự đoán *chắc chắn
+  đúng theo cấu tạo* — nó ở đây để kiểm chính cái cảnh báo, không phải kiểm chính sách.
+
+Ước tính: 6 model × 26 fixture × 3 lượt = **468 lệnh gọi** mỗi quy mô, ba quy mô
+0 / 12 / 30 như run 6. Bỏ `gpt-oss-20b` bớt khoảng $0.013 mỗi lượt → **~$0.75** cả
+ba. Trần $0.50 giữ nguyên cho *từng* lượt.
+
+**Nhớ `--rerun`.** Ba lượt chỉ khác nhau ở biến môi trường, mà Gradle không coi biến
+môi trường là input — lượt thứ hai sẽ báo `BUILD SUCCESSFUL` trong một giây mà không
+gọi gì cả.
+
+## Run 7 — kết quả: sửa prompt là một cuộc đổi chác, và có một tín hiệu miễn phí thật (2026-08-08, `3c60b39`)
+
+[7a — quy mô 0](runs/2026-08-08-r1786208829.md) ·
+[7b — quy mô 12](runs/2026-08-08-r1786212866.md) ·
+[7c — quy mô 30](runs/2026-08-08-r1786217277.md)
+
+`promptHash` **4dcdb7fa** (cũ `91b03453`), `fixturesHash` `7a60b993` và
+`distractorsHash` `aa1e2ff1` **không đổi** — nên 6a → 7a là phép so đúng một biến,
+lần này do thu xếp chứ không do may. 1404 lệnh gọi, **$0.778**.
+
+### Phát hiện chính: nhãn tố giác được id sai, và tố giác gần như sạch
+
+| Quy mô | Khớp nhầm (id có thật) | Tín hiệu bắt được | Báo động nhầm |
+|---|---|---|---|
+| 0 | 1 | 0 | 0 / 63 |
+| 12 | 2 | **2** | 0 / 57 |
+| 30 | 4 | **4** | 4 / 59 |
+| **Cộng** | **7** | **6** | **4 / 179** |
+
+Model trả một id có thật nhưng sai loop là **ca duy nhất mọi lớp phòng vệ hiện có
+đều mù**, theo đúng cấu tạo: một id thật không phân biệt được với một id đúng. Giả
+thuyết của run 6 — model tự mâu thuẫn, id trỏ vào loop A mà nhãn nó viết ra là B —
+giờ có số: **6/7 ca bị bắt, đổi lấy 4 báo động nhầm trên 179 ca vốn đã đúng (2.2%)**.
+
+Nhưng đọc kèm ba chỗ nó *không* nói:
+
+- **Ca duy nhất lọt lưới nằm ở quy mô 0**, tức model chọn sai id *và* chép đúng nhãn
+  của cái id sai đó. Tín hiệu này không có cách nào thấy được ca ấy.
+- **Giá không đều theo quy mô.** Ở quy mô 30 là 4/59 = **6.8%**, không phải 2.2% —
+  con số cộng gộp đang được ba lượt quy mô nhỏ kéo xuống. Dự đoán AD đặt ngưỡng 5%
+  và **trượt ở đúng quy mô đáng lo nhất**.
+- **Chưa ai biết phải LÀM gì khi tín hiệu kêu.** Bỏ id rồi tra nhãn thì rơi vào đúng
+  cơ chế run 5 đã chứng minh là tự sinh khớp nhầm; bỏ hẳn thì 4 ca báo động nhầm
+  biến thành 4 loop trùng. Đây mới là đo *tín hiệu*, chưa đo *hành động*.
+
+### Prompt: gỡ được một fixture, mất một fixture khác
+
+| Fixture | 6a | 7a | 7b | 7c |
+|---|---|---|---|---|
+| `growth-call-mom` | 8 ca sai | 3/17 | **rời top-5** | 3/15 |
+| `cluster-label-case-variant` | rời top-5 | **11/16** | **11/17** | **13/17** |
+
+Hai fixture này là hai đầu của cùng một sợi dây, và run 7 kéo đầu này thì đầu kia
+tuột ra. `cluster-label-case-variant` đứng **đầu bảng ở cả ba quy mô** — nhất quán
+tới mức không thể đổ cho nhiễu.
+
+Cơ chế thì rõ: vế (a) nói "thông tin quay về không bắt buộc là kết quả của chính
+hành động người dùng", và model đọc "thử áp dụng vào code hôm sau" như một thứ có
+thông tin quay về. Bản run 6 chặn được ca đó bằng câu "transcript phải nói việc đó
+ra sao", nhưng chính câu ấy giết `growth-call-mom`.
+
+Nói thẳng: **tôi đã dời chỗ mờ lần thứ hai, theo hướng ngược lại.** Đây là lần thứ
+ba cùng một chỗ trong framework được viết lại, và cả ba lần đều đổi một fixture lấy
+một fixture. Điều đó gợi rằng vấn đề không nằm ở câu chữ nữa: hai fixture này đang
+đòi hai luật khác nhau, và luật thật có lẽ phải phân biệt **thông tin về THẾ GIỚI**
+(mẹ kể chuyện sức khoẻ) với **thông tin về HÀNH ĐỘNG của người dùng** (áp dụng có ăn
+thua không) — chứ không phải phân biệt "có quay về" với "là bằng chứng".
+
+### Hai kiểu hỏng vẫn không tăng theo độ dài danh sách
+
+| Quy mô | Bịa id | Nhãn đụng | **Khớp nhầm** |
+|---|---|---|---|
+| 0 | 0 | 1 | 1 |
+| 12 | 8 | 0 | 2 |
+| 30 | 2 | 0 | 4 |
+
+**Bịa id: 0 → 8 → 2.** Run 6 đo 4 → 8 → 4 trên cùng ba quy mô. Hai lượt chạy độc
+lập, cùng một kết luận: không có xu hướng. Mốc 12 cao bất thường ở cả hai run là chi
+tiết duy nhất đáng để ý, và chưa có lời giải.
+
+**Khớp nhầm: 1 → 2 → 4.** Run 6 đo 0 → 1 → 5. Đường cong tăng được lặp lại độc lập —
+đây là kết luận vững nhất của cả hai run, và cũng là kiểu hỏng nặng nhất.
+
+**Nhãn đụng: 1 → 0 → 0.** Ngược hẳn dự đoán AC. Ca duy nhất của run 7 nằm ở danh
+sách **2 loop**, và ca duy nhất của run 6 nằm ở danh sách 12 — nên `LABEL_COLLISION`
+cũng không đi theo độ dài danh sách. Cột này giữ được (1 ca thật, không phải cá biệt
+của một model) nhưng nó **không** phải hiệu ứng quy mô như tôi nghĩ khi tách nó ra.
+
+### `TRUST_LABEL` thắng đậm hơn run 6
+
+| Quy mô | `INVENTED →` dưới TL | dưới NL |
+|---|---|---|
+| 0 | *(không có ca nào)* | — |
+| 12 | **CORRECT ×8** | MISSED ×8 |
+| 30 | **CORRECT ×2** | MISSED ×2 |
+
+**+10 khớp đúng, 0 khớp nhầm.** Run 6 là +10 đổi +1. Và **không có một ô
+`INVENTED → WRONG_MATCH` nào trong cả 1404 lệnh gọi** — phát hiện lớn nhất của run 5
+giờ đã hai run liên tiếp không tái hiện được. Giữ `TRUST_LABEL`, và lần này không
+còn sát nút gì cả.
+
+### Chấm bảy dự đoán: hai đúng, ba sai, hai đúng một nửa
+
+- **Z** (call-mom rời top-5) — **đúng một nửa**. Số ca sai giảm mạnh (8 → 3) nhưng
+  nó chỉ rời top-5 ở một trong ba quy mô. Lỗi ở *dự đoán*: "top-5" là một **thứ
+  hạng**, mà đuôi bảng giờ mỏng (3/15, 3/17...) nên hạng gần như không nhúc nhích dù
+  mức đã đổi hẳn. Lượt sau phải dự đoán con số, không dự đoán thứ hạng.
+- **AA** (label-case-variant không quay lại) — **sai, dứt khoát**: đứng đầu cả ba
+  quy mô. Vì Z và AA phải cùng đúng mới nói được là luật tách đúng chỗ, kết luận là
+  **luật chưa tách đúng chỗ**.
+- **AB** (3 tiêu chí tăng với hai model mạnh, không tụt quá 2 với tầm trung) —
+  **sai vế đầu, đúng vế sau**. `gemini` 91 → 91 đứng im, `gpt-5-mini` 90 → **86**
+  tụt. Tầm trung: `nano` 89 → 89, `deepseek` 88 → **92**, `llama` 89 → 88. Tức bản
+  sửa này giúp nhóm tầm trung và làm hại model mạnh nhất — **ngược hẳn** bản sửa của
+  run 6, vốn giúp hai model mạnh và làm hại tầm trung.
+- **AC** (nhãn đụng ≠ 0 ở quy mô 30, ~0 ở quy mô 0) — **sai, và sai ngược**: 1 ở quy
+  mô 0, 0 ở cả 12 lẫn 30.
+- **AD** (bắt được quá nửa, báo động nhầm dưới 5% ở quy mô 30) — **đúng một nửa**:
+  bắt 4/4, nhưng báo động nhầm 6.8% ở đúng quy mô đó.
+- **AE** (cột Khớp đúng thô tụt vì `LABEL_COLLISION` tách ra) — **đúng**. `deepseek`
+  ở 7a: 97% thô, gồm 1 khớp nhầm + 1 nhãn đụng; trước run 7 ca thứ hai đã nằm im
+  trong cột đúng.
+- **AF** (cảnh báo trùng chính sách hiện ở cả ba lượt) — **đúng**, và nó nói thêm
+  một điều không dự đoán: ở quy mô 0 **cả ba** chính sách trùng nhau, vì lượt đó
+  không có ca bịa id nào. Tức cảnh báo có hai nguyên nhân khác hẳn nhau — ngưỡng đặt
+  sai chỗ, và *không có ca nào để chính sách khác nhau* — mà nó đang gộp làm một.
+
+### Cờ `-dirty` đã vô nghĩa từ lâu, và giờ thì không
+
+Cả ba báo cáo run 7 ghi `3c60b39-dirty` dù chúng chạy trong một worktree vừa
+checkout sạch. Poll `git status --porcelain` suốt một lượt build cho câu trả lời:
+trạng thái bẩn duy nhất từng xuất hiện là `?? android/.kotlin/` — thư mục Kotlin
+dựng lúc build rồi xoá lúc xong, tức nó tồn tại **đúng** trong khoảng
+`RunIdentity.gitSha()` chạy.
+
+Cờ đó vốn có nghĩa "kết quả này không lặp lại được", nên một cờ bật vì lý do không
+liên quan gì tới cây nguồn là tệ hơn không có cờ. Đã thêm `.kotlin/` vào
+`.gitignore`. **Ba báo cáo run 7 giữ nguyên chữ `-dirty` sai đó** — sửa file máy
+sinh sau khi chạy là một thói quen tệ hơn nhiều so với một dòng đính chính ở đây.
+
+Cũng ghi luôn chỗ mong manh còn lại: `gitSha()` gộp stderr vào stdout rồi hỏi
+`isNotBlank()`, nên **bất kỳ cảnh báo nào của git cũng sẽ biến một cây sạch thành
+`-dirty`**. Chưa sửa, vì chưa gặp; ghi ra để lần sau không phải điều tra lại từ đầu.
+
+### Hai model đáng loại tiếp
+
+- **`mistral-nemo`**: 29 / 15 / 41 lỗi NCC bận qua ba lượt, cột ổn định `12/15`,
+  `17/21`, `11/12`. Ba lượt liên tiếp không đọc được. Nó **không** phải model kém —
+  đây là lỗi lớp NCC — nhưng một model mà mỗi lượt chạy đều không cho ra con số thì
+  đang chiếm một dòng trong bảng để đổi lấy không gì cả.
+- **`llama-4-scout`**: 9 / 7 / 9 lỗi lớp MODEL, đều là JSON vỡ hình dạng. Đúng hình
+  dạng đã dùng để loại `gpt-oss-20b`. Điểm phân loại của nó lại đang tốt lên
+  (3 tiêu chí 88 → 92 → 93), nên đây là một đánh đổi thật chứ không hiển nhiên.
+
+### Việc phải làm, theo thứ tự
+
+1. **Phân biệt thông tin về THẾ GIỚI với thông tin về HÀNH ĐỘNG của người dùng.** Ba
+   lần viết lại `hasFeedbackSignal` đều đổi một fixture lấy một fixture, nên lần thứ
+   tư phải đổi *trục* chứ không đổi câu chữ. Và trước khi sửa: viết ra **cả hai**
+   fixture đang đòi gì, cạnh nhau, trong `loop-framework.md`.
+2. **Đo cái mà tín hiệu nhãn lệch sẽ LÀM**, không chỉ đo tín hiệu. Thêm một
+   `InventedIdPolicy`-tương-đương cho ca "id thật nhưng nhãn lệch" rồi chấm nó như
+   run 6 đã chấm ba chính sách kia: cùng bộ response, không tốn thêm lệnh gọi. Đây
+   là việc rẻ nhất trong danh sách và trả lời câu duy nhất còn thiếu.
+3. **Tách hai nguyên nhân của cảnh báo trùng chính sách** — "ngưỡng nằm ngoài quy
+   mô" khác hẳn "không có ca nào để mà khác nhau", và gộp chúng làm một là đúng kiểu
+   nhập nhằng mà ba cột lỗi sinh ra để chống.
+4. **Quyết `mistral-nemo` và `llama-4-scout`.** Cả hai đều đã ba lượt liên tiếp,
+   nhưng vì hai lý do khác nhau, nên đừng xử lý chung một lần.
+5. Dự đoán lượt sau phải là **con số**, không phải **thứ hạng** — xem chỗ chấm Z.
 
 ## Hạn chế của chính phép đo
 
@@ -1045,6 +1297,11 @@ gì sẽ bị đọc quá tay, và những con số 100% ở trên rất dễ b�
 - **Độ chính xác là con số của model *ở một độ dài ngữ cảnh*, không phải của riêng
   model.** Run 5b đo được `gpt-5-nano` mất 8 điểm loopType chỉ vì danh sách loop
   dài ra, trong khi `gemini` và `gpt-5-mini` không suy suyển.
+- **`promptHash` và `fixturesHash` không canh được thước đo.** Chúng canh *câu hỏi*
+  và *đáp án*; khi cách chấm điểm đổi thì hai hash vẫn y nguyên và bảng vẫn trông
+  như so được. Run 7 tách `LABEL_COLLISION` khỏi `CORRECT` là ca đầu tiên: cột
+  "Khớp đúng" thô tụt xuống mà không model nào kém đi. Chỉ `gitSha` nói ra điều đó,
+  nên **đổi cách chấm thì phải ghi vào đây**, không có hash nào tự làm thay.
 
 ## Phân tích `calls.jsonl`
 
@@ -1061,4 +1318,23 @@ jq -r 'select(.loopTypeCorrect == false) | .fixtureId' docs/bakeoff/calls.jsonl 
 # chi phí theo model theo từng lượt chạy
 jq -r '[.runId, .model, .costUsd] | @tsv' docs/bakeoff/calls.jsonl \
   | awk -F'\t' '{c[$1" "$2]+=$3} END {for (k in c) printf "%s %.5f\n", k, c[k]}' | sort
+
+# ca khớp nhầm: model chọn id nào, gọi nó là gì, đáng lẽ phải là gì
+# (chỉ có từ run 7 — dòng cũ không có `matchedLoopId`)
+jq -r 'select(.cluster == "WRONG_MATCH" and .matchedLoopId != null)
+       | [.model, .fixtureId, .matchedLoopId, .matchedLoopLabel, .loopLabel, .expectedLoopId] | @tsv' \
+  docs/bakeoff/calls.jsonl
+
+# tín hiệu "nhãn lệch" bắt được bao nhiêu ca khớp nhầm, và báo động nhầm bao nhiêu
+jq -r 'select(.idLabelAgrees != null) | [.idLabelAgrees, .cluster] | @tsv' docs/bakeoff/calls.jsonl \
+  | sort | uniq -c
 ```
+
+`cluster` có thêm giá trị thứ năm `LABEL_COLLISION` từ run 7, nên mọi công thức đếm
+theo `cluster` viết trước đó đang gộp ca này vào `CORRECT` trên dòng cũ và tách ra
+trên dòng mới.
+
+`idLabelAgrees` là `null` ở **bốn** ca khác nhau — lệnh gọi hỏng, model không đưa id,
+id bịa, và nhãn rỗng — nên `select(.idLabelAgrees != null)` không đọc được là "các
+lệnh gọi thành công". Nhãn rỗng cố tình để `null` chứ không phải `false`: nó không
+khẳng định gì để mà mâu thuẫn, gộp vào là thổi phồng đúng con số đang cần đọc chính xác.

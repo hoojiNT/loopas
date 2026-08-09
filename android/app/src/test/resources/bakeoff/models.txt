@@ -8,12 +8,18 @@
 google/gemini-2.5-flash-lite      # $0.10 / $0.40 — mặc định của preset OpenRouter
 openai/gpt-5-nano                 # $0.05 / $0.40
 mistralai/mistral-nemo            # $0.019 / $0.030
-openai/gpt-oss-20b                # $0.03 / $0.13
 deepseek/deepseek-v4-flash        # $0.14 / $0.28
 meta-llama/llama-4-scout          # $0.10 / $0.30
 openai/gpt-5-mini                 # $0.25 / $2.00 — mốc "model khá" để biết trần ở đâu
 
 # Đã loại, giữ lại dòng để không ai thêm vào lần nữa:
+#
+# openai/gpt-oss-20b              # $0.03 / $0.13 — hỏng hình dạng JSON ở CẢ BA lượt
+#   liên tiếp (run 4, 5, 6), 8 lần chỉ riêng ở quy mô 30, cộng một lần bị cắt ở
+#   trần 4096 token. Lỗi lớp MODEL, lặp lại qua ba lượt nên không đổ cho NCC bận
+#   được. Nó cũng là model duy nhất sinh ra ca `CORRECT → WRONG_MATCH` đầu tiên —
+#   hữu ích một lần, nhưng đó là phát hiện đã ghi lại rồi, không phải lý do trả
+#   tiền tiếp cho một cột đầy lỗi.
 #
 # qwen/qwen3.7-flash              # $0.03 / $0.13 — rẻ nhất còn hỗ trợ structured
 #   output, trên giấy tờ. Thực tế 60/60 lỗi HTTP 404 ở run 3 và 78/78 ở run 4:
